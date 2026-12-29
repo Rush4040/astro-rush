@@ -22,10 +22,12 @@ npm run build    # the finished website goes into dist/
 | `src/session.js` | One match: solo, hosting, or following a host. Also replays and lag hiding. |
 | `src/net.js`, `src/codec.js` | Friend rooms. The host's PC runs the match, everyone else connects straight to it. |
 | `src/main.js`, `src/ui.js` | Menus, play calling, scoreboard, settings. |
+| `src/input.js`, `src/binds.js` | Keyboard, mouse, touch and controller. Every key can be changed in Settings. |
+| `tools/mocap.mjs` | Turns motion capture files into `src/render/capture-data.js`. Only needed to change animations. |
 | `test` | `*.test.mjs` run with `npm test`. `season.mjs`, `plays.mjs`, `picks.mjs` and `pocket.mjs` print balance numbers. |
 
 Balance lives in a few places: play designs in `playbook.js`, ratings in `teams.js`, difficulty in `DIFF` in `ai.js`.
 
 ## Credits
 
-Player body: MakeHuman (CC0). Crowd audio: see `public/audio/CREDITS.txt`. Fonts: Barlow (OFL). Libraries: three.js, PeerJS (MIT).
+Player body: MakeHuman (CC0). Movement: motion capture from mocap.cs.cmu.edu (created with funding from NSF EIA-0196217). Crowd audio: see `public/audio/CREDITS.txt`. Fonts: Barlow (OFL). Libraries: three.js, PeerJS (MIT).

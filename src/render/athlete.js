@@ -2,7 +2,8 @@ import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneRig } from 'three/addons/utils/SkeletonUtils.js';
 import { Arm } from './limbs.js';
-import { JOINTS, Motion, spinYaw } from './motion.js';
+import { JOINTS, Motion, spinYaw , posed } from './motion.js';
+import { Capture } from './capture.js';
 import { ACT } from '../sim/core.js';
 import { mulberry } from '../sim/math.js';
 const D = Math.PI / 180, SKIN = ['#f0c6a4', '#d9a27a', '#b97a52', '#8a5636', '#643c26', '#4a2c1d'];
@@ -37,7 +38,7 @@ function numberTexture(num, name, fg, edge) {
   const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4; return t;
 }
 const lum = c => .3 * c.r + .59 * c.g + .11 * c.b;
-function kitMaterial(base, u) {
+function kitMaterial(base, u, still) {
   const m = new T.MeshStandardMaterial({ map: base.map, normalMap: base.normalMap, normalScale: new T.Vector2(.7, .7), roughnessMap: base.roughnessMap, roughness: 1, metalness: 0, envMapIntensity: .8 });
   m.onBeforeCompile = s => { Object.assign(s.uniforms, u);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float kit; attribute vec3 fg; uniform vec2 uGrip; flat varying float vKit; varying vec3 vBind; varying float vBack;').replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
@@ -59,12 +60,13 @@ function kitMaterial(base, u) {
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n int kk = int(vKit + .5); if (kk == 2) roughnessFactor = .16; else if (kk == 5) roughnessFactor = .48; else if (kk == 1) roughnessFactor = .72; else if (kk == 3) roughnessFactor = .5; else roughnessFactor = max(roughnessFactor, .5);')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n if (kk == 1 || kk == 3) { float h = cloth(vBind, kk); vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), r1 = cross(sy, normal), r2 = cross(normal, sx); float dt = dot(sx, r1); vec3 gr = sign(dt) * (dFdx(h) * r1 + dFdy(h) * r2); normal = normalize(abs(dt) * normal - gr * 1.6); }`)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n { float rim = pow(1. - clamp(dot(normal, normalize(vViewPosition)), 0., 1.), 3.); totalEmissiveRadiance += diffuseColor.rgb * rim * .35 * clamp(normal.y * .5 + .6, 0., 1.); }'); };
-  m.customProgramCacheKey = () => 'kit5'; return m;
+  if (still) { const f = m.onBeforeCompile; m.onBeforeCompile = s => { f(s); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 posed, posedN;').replace('#include <defaultnormal_vertex>', 'objectNormal = posedN;\n#include <defaultnormal_vertex>').replace('#include <project_vertex>', 'transformed = posed;\n#include <project_vertex>'); }; }
+  m.customProgramCacheKey = () => 'kit5' + (still ? 's' : ''); return m;
 }
 
 export class Athlete {
   constructor(lib, id) {
-    this.id = id; this.lib = lib; this.group = new T.Group(); this.rig = cloneRig(lib.src); this.group.add(this.rig); this.motion = new Motion(id); this.bones = []; this.b = {};
+    this.id = id; this.lib = lib; this.group = new T.Group(); this.rig = cloneRig(lib.src); this.group.add(this.rig); this.motion = new Motion(id); this.cap = new Capture(); this.body = Array.from({ length: 22 }, () => new T.Quaternion()); this.bones = []; this.b = {};
     this.u = { cMain: { value: new T.Color() }, cAlt: { value: new T.Color() }, cTrim: { value: new T.Color() }, cSkin: { value: new T.Color() }, cHelm: { value: new T.Color() }, tNum: { value: null }, uDim: { value: 1 }, uGrip: { value: new T.Vector2(.5, .5) } };
     this.rig.traverse(o => { if (o.isSkinnedMesh) { o.material = kitMaterial(o.material, this.u); o.castShadow = true; o.receiveShadow = false; o.frustumCulled = false; } });
     for (const n of JOINTS) { const key = Object.keys(lib.rest).find(k => k === n || k === n.replace('.', '')); let bone; this.rig.traverse(o => { if (o.name === key) bone = o; }); const r = lib.rest[key]; this.bones.push(bone); this.b[n] = bone; bone.userData = { iw: r.pw.clone().invert(), w: r.w, p: r.p, bp: r.bp }; }
@@ -80,9 +82,24 @@ export class Athlete {
   }
   update(p, c, dt) {
     const m = this.motion, pose = m.update(p, c, dt), sp = spinYaw(p); this.group.position.set(p.x, 0, p.z); this.group.rotation.y = p.face + sp;
-    for (let i = 0; i < 22; i++) { const b = this.bones[i], u = b.userData; this.e.set(pose[i * 3] * D, pose[i * 3 + 1] * D, pose[i * 3 + 2] * D, 'XYZ'); if (i === 0) this.e.order = 'YXZ'; this.q.setFromEuler(this.e); b.quaternion.copy(u.iw).multiply(this.q).multiply(u.w); }
-    const hop = p.act === ACT.CELE ? m.hop || 0 : 0; this.pel.position.copy(this.v.set(0, m.root.y / this.h + hop, -.03).applyQuaternion(this.pelInv)); this.handsOn(p, c, dt);
+    for (let i = 0; i < 22; i++) { this.e.set(pose[i * 3] * D, pose[i * 3 + 1] * D, pose[i * 3 + 2] * D, 'XYZ'); if (i === 0) this.e.order = 'YXZ'; this.body[i].setFromEuler(this.e); }
+    let y = this.cap.apply(this.body, m.root.y, p, c, m, dt); if (this.cap.free) y = this.stand(y, p);
+    for (let i = 0; i < 22; i++) { const b = this.bones[i], u = b.userData; b.quaternion.copy(u.iw).multiply(this.body[i]).multiply(u.w); }
+    const hop = p.act === ACT.CELE ? m.hop || 0 : 0; this.pel.position.copy(this.v.set(0, y / this.h + hop, -.03).applyQuaternion(this.pelInv)); this.handsOn(p, c, dt);
   }
+  // A still copy of this player in one standing pose, thinned out for use in the background.
+  frozen(clip) {
+    const B = this.body, keep = [this.group.position.clone(), this.group.rotation.y, this.group.scale.clone()]; let y; this.group.position.set(0, 0, 0); this.group.rotation.y = 0; this.group.scale.set(1, 1, 1); this.sy = undefined;
+    const o = posed(clip); for (let i = 0; i < 22; i++) B[i].setFromEuler(this.e.set(o[i * 3] * D, o[i * 3 + 1] * D, o[i * 3 + 2] * D, 'XYZ')); y = this.stand(1, { y: 0 }); this.sy = undefined;
+    for (let i = 0; i < 22; i++) { const b = this.bones[i], u = b.userData; b.quaternion.copy(u.iw).multiply(B[i]).multiply(u.w); } this.pel.position.copy(this.v.set(0, y, -.03).applyQuaternion(this.pelInv)); this.group.updateWorldMatrix(true, true); const parts = []; let low = 9; this.rig.traverse(o => o.isSkinnedMesh && parts.push(o)); const cell = .021, out = { position: [], normal: [], uv: [], kit: [], fg: [], posed: [], posedN: [] }, idx = [], p = new T.Vector3(), q = new T.Vector3(), nb = new T.Matrix4(), acc = new T.Matrix4(), g3 = new T.Matrix3(); this.stillMap = parts[0].material;
+    for (const m of parts) { m.skeleton.update(); const g = m.geometry, P = g.attributes.position, N = g.attributes.normal, UV = g.attributes.uv, K = g.attributes.kit, si = g.attributes.skinIndex, sw = g.attributes.skinWeight, map = new Map(), re = new Int32Array(P.count);
+      for (let i = 0; i < P.count; i++) { const key = Math.round(P.getX(i) / cell) + ',' + Math.round(P.getY(i) / cell) + ',' + Math.round(P.getZ(i) / cell) + ',' + K.getX(i) + ',' + (N.getX(i) > 0) + (N.getZ(i) > 0); let e = map.get(key); if (e === undefined) { e = out.kit.length; map.set(key, e); p.fromBufferAttribute(P, i); m.applyBoneTransform(i, p); p.applyMatrix4(m.matrixWorld); low = Math.min(low, p.y); acc.makeScale(0, 0, 0); acc.elements[15] = 0; for (let k = 0; k < 4; k++) { const w = sw.getComponent(i, k); if (!w) continue; const j = si.getComponent(i, k); nb.multiplyMatrices(m.skeleton.bones[j].matrixWorld, m.skeleton.boneInverses[j]); for (let c = 0; c < 16; c++) acc.elements[c] += nb.elements[c] * w; } q.fromBufferAttribute(N, i).applyMatrix3(g3.setFromMatrix4(acc)).normalize(); out.position.push(P.getX(i), P.getY(i), P.getZ(i)); out.normal.push(N.getX(i), N.getY(i), N.getZ(i)); out.uv.push(UV.getX(i), UV.getY(i)); out.kit.push(K.getX(i)); out.fg.push(0, 0, 0); out.posed.push(p.x, p.y, p.z); out.posedN.push(q.x, q.y, q.z); } re[i] = e; }
+      const I = g.index; for (let i = 0; i < I.count; i += 3) { const a = re[I.getX(i)], b = re[I.getX(i + 1)], c = re[I.getX(i + 2)]; if (a !== b && b !== c && a !== c) idx.push(a, b, c); } }
+    for (let i = 1; i < out.posed.length; i += 3) out.posed[i] -= low; const g = new T.BufferGeometry(); for (const k in out) g.setAttribute(k, new T.Float32BufferAttribute(out[k], k === 'uv' ? 2 : k === 'kit' ? 1 : 3)); g.setIndex(idx); this.group.position.copy(keep[0]); this.group.rotation.y = keep[1]; this.group.scale.copy(keep[2]); return g;
+  }
+  still(team, player) { const u = {}; for (const k in this.u) { const v = this.u[k].value; u[k] = { value: v?.isColor || v?.isVector2 ? v.clone() : v }; } const old = this.u, id = this.id; this.u = u; u.tNum.value = null; const s = this.group.scale.clone(), h = this.h; this.dress(team, player); this.u = old; this.group.scale.copy(s); this.h = h; const m = kitMaterial(this.stillMap, u, true); m.userData.off = () => { u.tNum.value.dispose(); m.dispose(); }; return m; }
+  // Hip height that puts the lower foot of the current pose exactly on the grass.
+  stand(y, p) { const B = this.body, q = this.q, v = this.v; let d = 0; for (const [t, c, f] of [[14, 15, 16], [18, 19, 20]]) { q.copy(B[0]).multiply(B[t]); let h = v.set(0, -.456, 0).applyQuaternion(q).y; q.multiply(B[c]); h += v.set(0, -.476, 0).applyQuaternion(q).y; q.multiply(B[f]); h += Math.min(-.079, v.set(0, -.048, .15).applyQuaternion(q).y - .031) + .012; d = Math.max(d, -h); } this.sy = this.sy === undefined ? d : this.sy + (d - this.sy) * .75; return this.sy + p.y; }
   // Hands on real things: the ball, a tackler's chest, a blocker's pads, the runner's waist.
   handsOn(p, c, dt) {
     const L = this.L, R = this.R, A = ACT, g = this.group, a = p.act, down = a === A.TACKLED || a === A.DOWN || a === A.DIVE || a === A.GETUP, floor = down; const tuck = c.has && !c.pocket && a !== A.THROW && !(a === A.CATCH && p.at < .16) && a !== A.CELE && a !== A.KICK, foe = c.foe, busy = c.eng && foe || a === A.STIFF && foe || c.tackler && foe && p.at < .55 || a === A.LUNGE && foe || c.reach > 0 || c.pocket || a === A.THROW && p.at < .2;

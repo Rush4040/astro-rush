@@ -1,7 +1,7 @@
 import { clamp, hyp, dist, turn, wrap } from './math.js';
 export const DT = 1 / 60, HW = 18, GOAL = 50, BACK = 60, GRAV = 10.7;
 export const ACT = { NONE:0, THROW:1, CATCH:2, JUMP:3, DIVE:4, JUKE:5, SPIN:6, STIFF:7, TRUCK:8, HURDLE:9, LUNGE:10, TACKLED:11, STUMBLE:12, SHED:13, KICK:14, DOWN:15, GETUP:16, SWAT:17, CELE:18, HAND:19, STANCE:20, READY:21, CENTER:22 };
-export const DUR = { 1:.42, 2:.45, 3:.66, 4:.46, 5:.36, 6:.5, 7:.55, 8:.5, 9:.6, 10:.42, 12:.8, 13:.34, 14:.7, 15:.7, 16:.65, 17:.5, 19:.3 };
+export const DUR = { 1:.6, 2:.45, 3:.66, 4:.46, 5:.36, 6:.5, 7:.55, 8:.5, 9:.6, 10:.42, 12:.8, 13:.34, 14:.7, 15:.7, 16:1.15, 17:.5, 19:.3 };
 export const BTN = { A:1, B:2, C:4, D:8, Q:16, H:32 };
 export const dirOf = team => team === 0 ? 1 : -1;
 export const possTeam = g => g.car >= 0 ? g.p[g.car].team : g.off;
@@ -18,12 +18,18 @@ export function move(p, mx, mz, sp, dt, faceX, faceZ) {
   p.st = clamp(p.st + (sp && n > .3 ? -9 : 11) * dt, 0, 100);
   let top = topSpeed(p) * (sp ? 1 : .74);
   if (p.ball) top *= .935;
+  if (p.chg) top *= .87;
   if (p.slow > 0) { top *= .72; p.slow -= dt; }
   if (faceX !== undefined && !sp) top *= .92;
-  const tx = mx * top, tz = mz * top, a = accelOf(p) * (n < .1 ? 1.5 : 1) * dt;
-  let dx = tx - p.vx, dz = tz - p.vz; const d = hyp(dx, dz);
-  if (d > a) { dx *= a / d; dz *= a / d; }
-  p.vx += dx; p.vz += dz; p.x += p.vx * dt; p.z += p.vz * dt;
+  // Bodies have weight: the first step is strong, top speed is earned, and a hard cut at speed has to be paid for.
+  const v0 = hyp(p.vx, p.vz), a0 = accelOf(p), dx = mx * top - p.vx, dz = mz * top - p.vz;
+  if (v0 < .6) { const d = hyp(dx, dz), k = Math.min(1, a0 * dt / (d || 1)); p.vx += dx * k; p.vz += dz * k; }
+  else {
+    const ux = p.vx / v0, uz = p.vz / v0, u = Math.min(1, v0 / topSpeed(p)), f = dx * ux + dz * uz, s = dz * ux - dx * uz;
+    const am = (f > 0 ? a0 * (1.02 - .62 * u) : a0 * (1.12 - .2 * u)) * dt, sm = a0 * (1.15 - .42 * u) * dt, F = clamp(f, -am, am), S = clamp(s, -sm, sm);
+    p.vx += ux * F - uz * S; p.vz += uz * F + ux * S;
+  }
+  p.x += p.vx * dt; p.z += p.vz * dt;
   const v = hyp(p.vx, p.vz);
   if (faceX !== undefined) p.face = turn(p.face, Math.atan2(faceX - p.x, faceZ - p.z), 11 * dt);
   else if (v > .5) p.face = turn(p.face, Math.atan2(p.vx, p.vz), (v > 4 ? 10 : 13) * dt);
@@ -54,7 +60,7 @@ export function predict(p, T) {
   for (let t = 0; t < T; t += h) { if (s.rt) { const m = routeMove(s); move(s, m.mx, m.mz, m.sp, Math.min(h, T - t)); } else { s.x += s.vx * h; s.z += s.vz * h; } }
   return { x: clamp(s.x, -17.3, 17.3), z: clamp(s.z, -59, 59) };
 }
-export const PASS = { bullet: { v: 27, y: 1.35 }, touch: { v: 21, y: 1.45 }, lob: { v: 15.5, y: 1.7 } };
+export const PASS = { bullet: { v: 29, y: 1.35 }, touch: { v: 21, y: 1.45 }, lob: { v: 15.5, y: 1.7 } };
 export const flightTime = (d, type) => Math.max(.22, type === 'lob' ? .55 + d / 19 : d / PASS[type].v);
 export function leadPoint(from, rec, type) {
   let q = { x: rec.x, z: rec.z }, T = .3;

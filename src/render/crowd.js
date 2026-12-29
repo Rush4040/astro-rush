@@ -1,0 +1,54 @@
+// The crowd: real 3D people in the seats you can see up close, and pictures rendered from the same people further up.
+import * as T from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mulberry } from '../sim/math.js';
+const SKIN = ['#e8b892', '#a96f48', '#70452b', '#f0c9a6', '#8d5a3a', '#d49a70', '#5a3522', '#c58a62'], HAIR = ['#2a1c14', '#141010', '#1b120d', '#6b4522', '#1a1210', '#4a2e1a', '#8d8780', '#a8803f'];
+// parts: 0 shirt, 1 skin, 2 hair or cap, 3 trousers, 4 towel. arm: which shoulder a point swings from.
+const tag = (g, part, arm = 0) => { g = g.toNonIndexed ? g.index ? g.toNonIndexed() : g : g; const n = g.attributes.position.count; g.deleteAttribute('uv'); g.setAttribute('part', new T.BufferAttribute(new Float32Array(n).fill(part), 1)); g.setAttribute('arm', new T.BufferAttribute(new Float32Array(n).fill(arm), 1)); return g; };
+export function person(q = 0) { // 1.78 m tall, seated at .98
+  const R = q ? 16 : 8, P = [], at = (g, x, y, z) => g.translate(x, y, z), tube = (r1, r2, h, s) => new T.CylinderGeometry(r1, r2, h, s, 1, q === 0);
+  const pr = [[.0, .92], [.145, .93], [.150, 1.05], [.165, 1.2], [.19, 1.36], [.175, 1.46], [.075, 1.52], [.055, 1.56]].map(([x, y]) => new T.Vector2(x, y)); const torso = new T.LatheGeometry(q ? pr : pr.filter((_, i) => [1, 3, 4, 5, 6].includes(i)), R); torso.scale(1.08, 1, .66); P.push(tag(torso, 0));
+  P.push(tag(at(tube(.055, .06, .12, R), 0, 1.54, 0), 1)); const head = new T.SphereGeometry(.1, R + 1, q ? 12 : 5); head.scale(.92, 1.22, 1.02); P.push(tag(at(head, 0, 1.665, .012), 1)); const hair = new T.SphereGeometry(.108, R + 1, q ? 8 : 3, 0, 6.2832, 0, 1.55); hair.scale(.95, 1.12, 1.06); hair.rotateX(-.22); P.push(tag(at(hair, 0, 1.69, -.006), 2)); if (q) { const br = new T.CylinderGeometry(.075, .085, .014, 14, 1, false, -1.4, 2.8); br.scale(1, 1, 1.15); P.push(tag(at(br, 0, 1.715, .075), 2)); }
+  for (const s of [-1, 1]) { const sh = new T.SphereGeometry(.072, q ? 10 : 5, q ? 8 : 3); P.push(tag(at(sh, s * .19, 1.41, 0), 0, s)); const up = tube(.062, .046, .3, q ? 10 : 5); P.push(tag(at(up, s * .222, 1.28, 0), 0, s)); const fo = tube(.044, .032, .27, q ? 10 : 5); P.push(tag(at(fo, s * .228, 1.0, .012), 1, s)); const h = new T.SphereGeometry(.045, q ? 8 : 4, q ? 6 : 2); h.scale(.7, 1.2, 1); P.push(tag(at(h, s * .23, .85, .02), 1, s));
+    const th = new T.CylinderGeometry(.07, .088, .46, q ? 12 : 5, 1, q === 0); th.rotateX(Math.PI / 2 - .06); P.push(tag(at(th, s * .1, .92, .2), 3)); const kn = new T.SphereGeometry(.07, q ? 10 : 5, q ? 8 : 3); P.push(tag(at(kn, s * .1, .905, .43), 3)); P.push(tag(at(tube(.066, .046, .42, q ? 12 : 5), s * .1, .69, .43), 3)); }
+  const hip = new T.SphereGeometry(.165, R, q ? 8 : 4); hip.scale(1.08, .6, .8); P.push(tag(at(hip, 0, .95, .02), 3)); const tw = new T.PlaneGeometry(.34, .24, 2, 1); P.push(tag(at(tw, .4, .76, .02), 4, 1));
+  const g = mergeGeometries(P); g.deleteAttribute('uv'); return g;
+}
+const SWING = `vec3 swing(vec3 p, float a, float o, float s){ p -= vec3(s * .2, 1.42, 0.); float c = cos(a), n = sin(a); p = vec3(p.x, p.y * c + p.z * n, -p.y * n + p.z * c); c = cos(o * s); n = sin(o * s); return vec3(p.x * c - p.y * n, p.x * n + p.y * c, p.z) + vec3(s * .2, 1.42, 0.); }`;
+const PICK = `vec3 pickS(float k){ k *= 8.; return k < 1. ? vec3(.80,.48,.29) : k < 2. ? vec3(.40,.16,.065) : k < 3. ? vec3(.16,.06,.024) : k < 4. ? vec3(.87,.58,.38) : k < 5. ? vec3(.26,.10,.042) : k < 6. ? vec3(.66,.32,.16) : k < 7. ? vec3(.10,.036,.016) : vec3(.55,.25,.12); } vec3 pickH(float k){ k *= 6.; return k < 1. ? vec3(.022,.012,.007) : k < 2. ? vec3(.01) : k < 3. ? vec3(.15,.06,.016) : k < 4. ? vec3(.26,.24,.22) : k < 5. ? vec3(.36,.21,.05) : vec3(.05,.02,.01); }`;
+export class Crowd {
+  constructor(group, rows, ring, u, small, fill, renderer) {
+    const r = mulberry(11), near = [], far = []; this.u = u; const cut = small ? 4 : 8;
+    rows.forEach(([off, y], row) => { const P = ring(off, 1000), n = Math.floor(P.tot / .9), into = row < cut ? near : far; for (let i = 0; i < n; i++) { if (r() > fill || (i % 34) < 1.6) continue; const f = (i + (row % 2) * .5) / n * 1000, a = P[Math.floor(f) % 1000], b = P[(Math.floor(f) + 1) % 1000], t = f % 1; into.push([a[0] + (b[0] - a[0]) * t, y, a[1] + (b[1] - a[1]) * t, Math.atan2(-a[2], -a[3]) + (r() - .5) * .3, r(), r(), r(), r() < 1 / (1 + Math.exp(a[1] / 7)) ? 0 : 1]); } });
+    // Shuffled, so a thinner crowd has gaps everywhere instead of empty rows.
+    for (const L of [near, far]) for (let i = L.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [L[i], L[j]] = [L[j], L[i]]; }
+    const pics = this.flat(renderer, small); this.near3 = this.build(group, near, this.solid()); this.near2 = this.build(group, near, pics); this.far = this.build(group, far, pics); this.density(1);
+  }
+  build(group, L, { geo, mat }) { const g = new T.InstancedBufferGeometry(); g.index = geo.index; for (const k in geo.attributes) g.setAttribute(k, geo.attributes[k]); g.setAttribute('seat', new T.InstancedBufferAttribute(new Float32Array(L.flatMap(s => s.slice(0, 4))), 4)); g.setAttribute('kind', new T.InstancedBufferAttribute(new Float32Array(L.flatMap(s => s.slice(4))), 4)); g.instanceCount = L.length; const m = new T.Mesh(g, mat); m.frustumCulled = false; group.add(m); return { m, g, n: L.length }; }
+  // Shared by both: who is on their feet, and how much light reaches the seat.
+  common() { return `attribute vec4 seat, kind; uniform float time, hype; uniform vec2 side; uniform vec3 c0,c1,a0,a1; varying float vL; ${PICK}
+    float stand(){ float h = mix(side.x, side.y, kind.w) * hype; return smoothstep(1. - h * .98, 1.08 - h * .98, kind.y); }
+    vec3 shirt(){ vec3 m = kind.w < .5 ? c0 : c1, a = kind.w < .5 ? a0 : a1; float k = fract(kind.y * 7.31); vec3 c = k < .56 ? m : k < .74 ? a : k < .86 ? vec3(.10,.13,.18) : vec3(.62,.65,.68); return mix(vec3(dot(c, vec3(.33))), c, .82) * (.55 + .5 * kind.z); }
+    void light(){ vL = (.30 + .42 * smoothstep(17., 1., seat.y)) * (.82 + .36 * kind.z); }
+    vec3 place(vec3 p){ float c = cos(seat.w), s = sin(seat.w); return vec3(p.x * c + p.z * s, p.y, -p.x * s + p.z * c); }`; }
+  solid() {
+    const mat = new T.ShaderMaterial({ uniforms: this.u, side: T.DoubleSide, vertexShader: `attribute float part, arm; varying vec3 vC, vN; ${this.common()} ${SWING}
+      void main(){ float up = stand(), t = time * (5.5 + kind.z * 2.5) + kind.y * 40., idle = time * 1.3 + kind.z * 20.; vec3 p = position, n = normal;
+        if (part > 3.5 && kind.x > .06) p = vec3(0.);
+        if (arm != 0.) { float clap = step(.55, kind.x), a = mix(.75 + .25 * sin(kind.y * 90.), clap > .5 ? 1.35 + .12 * sin(t * 2.4) : 2.75 + .3 * sin(t + arm), up), o = mix(-.12, clap > .5 ? -.42 - .14 * sin(t * 2.4) : -.25 + .18 * sin(t), up); p = swing(p, a, -o * 1., arm); }
+        float lean = sin(idle) * .03 + up * .06 * sin(t * .5); p.x += (p.y - .9) * lean; p.y += up * (.36 + .1 * abs(sin(t))) - .5; p.z -= .12; if (part > 2.5 && part < 3.5) { p.z = mix(p.z, p.z * .35 - .05, up); }
+        p.xz *= .96 + .16 * kind.x; vec3 w = place(p) + seat.xyz; vN = place(n); vC = part < .5 ? shirt() : part < 1.5 ? pickS(kind.z) : part < 2.5 ? (fract(kind.x * 9.7) < .3 ? shirt() * .8 : pickH(fract(kind.x * 5.3))) : part < 3.5 ? vec3(.03,.045,.07) : shirt() * 1.3; light(); gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.); }`,
+      fragmentShader: `varying vec3 vC, vN; varying float vL; void main(){ vec3 n = normalize(vN); if (!gl_FrontFacing) n = -n; vec3 V = vec3(0.); float k = .42 + .5 * max(0., n.y * .75 + .25) + .42 * max(0., dot(n, normalize(vec3(.35,.55,.42)))); gl_FragColor = vec4(vC * vL * k, 1.);\n#include <colorspace_fragment>\n }` });
+    return { geo: person(0), mat };
+  }
+  // Photographs of eight of those people, sitting and cheering, taken once at start-up.
+  flat(R, small) {
+    const W = 128, H = 192, rt = new T.WebGLRenderTarget(W * 8, H * 2, { colorSpace: T.NoColorSpace, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter }); rt.texture.anisotropy = small ? 2 : 4; const s = new T.Scene(), cam = new T.OrthographicCamera(-.46, .46, 1.38, 0, -3, 3), U = { sk: { value: new T.Color() }, hr: { value: new T.Color() }, a: { value: 0 }, o: { value: 0 } };
+    const m = new T.Mesh(person(1), new T.ShaderMaterial({ uniforms: U, side: T.DoubleSide, vertexShader: `attribute float part, arm; uniform vec3 sk, hr; uniform float a, o; varying vec3 vC, vN; ${SWING} void main(){ vec3 p = position; if (part > 3.5) p = vec3(0.); if (arm != 0.) p = swing(p, a, o, arm); p.y -= .5; vN = normal; vC = part < .5 ? vec3(.8) : part < 1.5 ? sk : part < 2.5 ? hr : vec3(.05,.06,.09); gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.); }`, fragmentShader: `varying vec3 vC, vN; void main(){ vec3 n = normalize(vN); float k = .5 + .5 * max(0., n.y * .7 + .3) + .3 * max(0., n.z); gl_FragColor = vec4(vC * k, 1.); }` })); m.frustumCulled = false; s.add(m); cam.position.z = 1;
+    const old = R.getRenderTarget(), cc = R.getClearColor(new T.Color()), ca = R.getClearAlpha(), ac = R.autoClear; R.setRenderTarget(rt); R.setClearColor(0, 0); R.clear(); R.autoClear = false; for (let y = 0; y < 2; y++) for (let i = 0; i < 8; i++) { rt.viewport.set(i * W, y * H, W, H); rt.scissor.set(i * W, y * H, W, H); rt.scissorTest = true; R.setRenderTarget(rt); U.sk.value.set(SKIN[i]); U.hr.value.set(HAIR[i]); U.a.value = y ? (i % 3 ? 2.8 : 1.4) : .7; U.o.value = y ? .25 - (i % 2) * .15 : .1; m.rotation.y = (i - 3.5) * .07; R.render(s, cam); } rt.viewport.set(0, 0, W * 8, H * 2); rt.scissorTest = false; R.setRenderTarget(old); R.setClearColor(cc, ca); R.autoClear = ac; m.geometry.dispose();
+    const q = new T.PlaneGeometry(.92, 1.38); q.translate(0, .69, -.1); const mat = new T.ShaderMaterial({ uniforms: { ...this.u, map: { value: rt.texture } }, side: T.DoubleSide, vertexShader: `varying vec2 vU; varying vec3 vC; ${this.common()} void main(){ float up = step(.5, stand()); vec3 p = position; p.x += sin(time * 1.6 + kind.y * 30.) * .02; p.y += up * (.3 + .12 * abs(sin(time * (5. + kind.z * 3.) + kind.y * 40.))); vU = vec2((uv.x + floor(kind.x * 8.)) / 8., (uv.y + up) * .5); vC = shirt(); light(); gl_Position = projectionMatrix * viewMatrix * vec4(place(p) + seat.xyz, 1.); }`,
+      fragmentShader: `uniform sampler2D map; varying vec2 vU; varying vec3 vC; varying float vL; void main(){ vec4 t = texture2D(map, vU); if (t.a < .5) discard; vec3 c = t.rgb / max(t.a, .01); if (abs(c.r - c.b) < .02 && c.r > .2) c *= vC * 1.2; gl_FragColor = vec4(c * vL, 1.);\n#include <colorspace_fragment>\n }` }); return { geo: q, mat };
+  }
+  // Slower machines keep a full house: the front rows just switch to pictures too.
+  density(k) { const solid = k > .7; this.near3.m.visible = solid; this.near2.m.visible = !solid; this.far.g.instanceCount = Math.floor(this.far.n * Math.min(1, .6 + k * .5)); }
+}

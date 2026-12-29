@@ -7,6 +7,7 @@ import { byId } from './sim/playbook.js';
 import { clamp, hyp, wrap } from './sim/math.js';
 import { PF, View, info, pack } from './view.js';
 import { Timeline } from './net.js';
+import { slowAt } from './sim/slow.js';
 import { decode, encode } from './codec.js';
 
 const HIGHLIGHT = { td: 1, int: 1, fumble: 1 };
@@ -65,30 +66,30 @@ export class LocalMatch extends Match {
   // Returns the time scale the visuals should run at.
   update(dt, read) {
     if (this.rec.clip) { this.acc = 0; const k = this.rec.play(this.view, dt); if (k < 0) { this.endReplay(); return 1; } return k; }
-    this.acc += Math.min(dt, .12); let n = 0; while (this.acc >= DT && n++ < 8) { this.acc -= DT; this.tick(n === 1 ? this.last = read(dt) : { ...this.last, a: 0 }); if (this.rec.clip) return 1; } if (n > 8) this.acc = 0;
-    this.view.blend(this.a, this.b, clamp(this.acc / DT, 0, 1)); return 1;
+    const k = this.view.slow = this.net && !this.g.slo ? 1 : slowAt(this.g.tick, this.g.slo); this.acc += Math.min(dt, .12) * k; let n = 0; while (this.acc >= DT && n++ < 8) { this.acc -= DT; this.tick(n === 1 ? this.last = read(dt) : { ...this.last, a: 0 }); if (this.rec.clip) return 1; } if (n > 8) this.acc = 0;
+    this.view.blend(this.a, this.b, clamp(this.acc / DT, 0, 1)); return k;
   }
 }
 
 export class RemoteMatch extends Match {
   constructor(o, me, net) { super(o.teams, me); this.net = net; this.tl = new Timeline(); this.queue = []; this.seq = 0; this.presses = 0; this.masks = [0, 0, 0, 0]; this.hist = []; this.acc = 0; this.w = 0; this.idle = 9; this.pred = { x: 0, z: 0, vx: 0, vz: 0, face: 0, st: 100, act: 0, slow: 0, boost: 1 }; this.err = { x: 0, z: 0 }; this.buf = new ArrayBuffer(14); }
-  command(m) { this.net.send({ k: 'cmd', m }); }
+  command(m) { if (m.t === 'charge') this.chg = m.on; else if (m.t === 'throw') this.chg = false; this.net.send({ k: 'cmd', m }); }
   skip() { this.net.send({ k: 'skip' }); }
-  fast(buf) { const m = decode(buf); if (!m || !this.tl.push(m, performance.now())) return; this.rec.frame(m.tick, m.f); this.newest = m; const ack = m.acks[this.me] || 0; while (this.hist.length && this.hist[0].seq <= ack) this.hist.shift(); }
-  data(m) { if (m.k === 'i') { this.queue.push(m); this.rec.info(m.tick, m.I); if (this.queue.length > 400) this.queue.shift(); } else if (m.k === 'replay') this.rec.start(m.c); else if (m.k === 'replayEnd') { this.rec.clip = null; this.view.replay = null; if (this.I) this.view.apply(this.I); } }
+  fast(buf) { const m = decode(buf); if (!m || !this.tl.push(m, performance.now(), slowAt(m.tick, this.slo))) return; this.rec.frame(m.tick, m.f); this.newest = m; const ack = m.acks[this.me] || 0; while (this.hist.length && this.hist[0].seq <= ack) this.hist.shift(); }
+  data(m) { if (m.k === 'i') { this.slo = m.I.slo; this.queue.push(m); this.rec.info(m.tick, m.I); if (this.queue.length > 400) this.queue.shift(); } else if (m.k === 'replay') this.rec.start(m.c); else if (m.k === 'replayEnd') { this.rec.clip = null; this.view.replay = null; if (this.I) this.view.apply(this.I); } }
   send(n) { const d = new DataView(this.buf); if (n.a) { this.presses = this.presses + 1 & 65535; this.masks.push(n.a); this.masks.shift(); } d.setUint8(0, 9); d.setUint8(1, n.sp ? 1 : 0); d.setInt8(2, Math.round(clamp(n.mx, -1, 1) * 127)); d.setInt8(3, Math.round(clamp(n.mz, -1, 1) * 127)); d.setUint32(4, ++this.seq, true); d.setUint16(8, this.presses, true); this.masks.forEach((v, i) => d.setUint8(10 + i, v)); this.net.sendFast(this.buf.slice(0)); this.hist.push({ seq: this.seq, mx: n.mx, mz: n.mz, sp: n.sp }); if (this.hist.length > 40) this.hist.shift(); }
   update(dt, read) {
-    this.acc += Math.min(dt, .1); while (this.acc >= DT) { this.acc -= DT; const n = read(DT); this.idle = Math.abs(n.mx) + Math.abs(n.mz) > .15 ? 0 : this.idle + DT; this.send(n); }
+    const k = this.view.slow = slowAt(this.tl.clock || 0, this.slo); dt *= k; this.acc += Math.min(dt, .1); while (this.acc >= DT) { this.acc -= DT; const n = read(DT); this.idle = Math.abs(n.mx) + Math.abs(n.mz) > .15 ? 0 : this.idle + DT; this.send(n); }
     const S = this.tl.sample(dt), now = S ? S.tick : 0, V = this.view; if (!S) { for (const q of this.queue.splice(0)) { this.I = q.I; V.apply(q.I); } return 1; }
     while (this.queue.length && this.queue[0].tick <= now + 1) { const q = this.queue.shift(); this.I = q.I; if (!this.rec.clip) V.apply(q.I); this.events.push(...q.ev); }
-    if (this.rec.clip) { const k = this.rec.play(V, dt); if (k < 0) { this.rec.clip = null; V.replay = null; V.apply(this.I); return 1; } return k; }
-    V.blend(S.a, S.b, S.t); this.predict(dt); return 1;
+    if (this.rec.clip) { const r = this.rec.play(V, dt); if (r < 0) { this.rec.clip = null; V.replay = null; V.apply(this.I); return 1; } return r; }
+    V.blend(S.a, S.b, S.t); this.predict(dt); return k;
   }
   // Your own player answers the stick straight away; the host's version pulls it back in line smoothly.
   predict(dt) {
     const V = this.view, c = this.mine, N = this.newest; if (!c || !N) return; const p = V.p[c.pid], k = c.pid * PF, f = N.f, run = byId[V.play]?.run && !V.live.ran && p.team === V.off && V.live.kind === 'scrim';
     const on = V.phase === 'live' && f[k + 6] === ACT.NONE && p.act === ACT.NONE && f[k + 9] < 0 && !run && this.idle < .2 && c.pid === this.pid; if (c.pid !== this.pid) { this.pid = c.pid; this.w = 0; } this.w = clamp(this.w + (on ? dt * 5 : -dt * 6), 0, 1); if (this.w <= 0) return;
-    const q = this.pred, R = this.rosters[p.team][p.slot]; q.r = p.team === V.off && V.live.kind === 'scrim' ? R.o : R.d; q.x = f[k]; q.z = f[k + 1]; q.vx = f[k + 3]; q.vz = f[k + 4]; q.face = f[k + 5]; q.act = f[k + 6]; q.st = f[k + 10]; q.ball = f[14 * PF + 8] === c.pid; for (const h of this.hist) move(q, h.mx, h.mz, h.sp, DT);
+    const q = this.pred, R = this.rosters[p.team][p.slot]; q.r = p.team === V.off && V.live.kind === 'scrim' ? R.o : R.d; q.x = f[k]; q.z = f[k + 1]; q.vx = f[k + 3]; q.vz = f[k + 4]; q.face = f[k + 5]; q.act = f[k + 6]; q.st = f[k + 10]; q.chg = this.chg && f[14 * PF + 8] === c.pid; q.ball = f[14 * PF + 8] === c.pid; for (const h of this.hist) move(q, h.mx, h.mz, h.sp, DT);
     let dx = q.x + q.vx * this.acc - p.x, dz = q.z + q.vz * this.acc - p.z; const n = hyp(dx, dz), m = Math.min(1, 3 / (n || 1)); dx *= m; dz *= m; this.err.x += (dx - this.err.x) * Math.min(1, dt * 14); this.err.z += (dz - this.err.z) * Math.min(1, dt * 14); const w = this.w; p.x += this.err.x * w; p.z += this.err.z * w; p.vx += (q.vx - p.vx) * w; p.vz += (q.vz - p.vz) * w; p.face += wrap(q.face - p.face) * w;
     if (V.car === c.pid && V.ball.m === 'held') { V.ball.x += this.err.x * w; V.ball.z += this.err.z * w; }
   }

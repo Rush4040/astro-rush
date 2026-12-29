@@ -6,13 +6,15 @@ import { ACT, dirOf } from '../sim/core.js';
 export const VIEWS = { standard: { back: 12.5, up: 6.7, fov: 50, look: 9 }, close: { back: 8.6, up: 4.3, fov: 55, look: 8 }, wide: { back: 17.5, up: 11, fov: 48, look: 10 }, coach: { back: 13, up: 24, fov: 46, look: 11 }, broadcast: { side: 1 } };
 class Spring { constructor(v = 0) { this.x = v; this.v = 0; } to(t, w, dt) { const f = 1 + 2 * dt * w, oo = w * w, h = dt * oo, hh = dt * h, det = 1 / (f + hh); const x = (f * this.x + dt * this.v + hh * t) * det; this.v = (this.v + h * (t - this.x)) * det; this.x = x; return x; } set(v) { this.x = v; this.v = 0; } }
 export class Director {
-  constructor(cam) { this.cam = cam; this.p = [new Spring(), new Spring(8), new Spring(-20)]; this.l = [new Spring(), new Spring(), new Spring()]; this.f = new Spring(50); this.view = 'standard'; this.dview = 'behind'; this.shake = 0; this.key = ''; this.t = 0; }
+  constructor(cam) { this.cam = cam; this.p = [new Spring(), new Spring(8), new Spring(-20)]; this.l = [new Spring(), new Spring(), new Spring()]; this.f = new Spring(50); this.view = 'standard'; this.dview = 'behind'; this.shake = 0; this.yaw = this.yawT = 0; this.still = 9; this.key = ''; this.t = 0; }
   heading(team) { return dirOf(team); }
   hit(a) { this.shake = Math.min(1, this.shake + a); }
   cut() { this.snap = true; }
+  // The player's own look around. It swings back behind the play once the hand comes off.
+  turn(a) { this.yawT = clamp(this.yawT - a, -1.9, 1.9); this.still = 0; }
   update(s, me, dt, reduced) {
     this.t += dt; const V = VIEWS[this.view] || VIEWS.standard, team = me ? me.team : 0, kicked = s.live.kind === 'kick', onD = kicked ? team === s.off : team !== s.off, d = dirOf(team) * (onD && this.dview === 'offense' ? -1 : 1); this.d = d;
-    let px, py, pz, lx, ly, lz, w = 5, fov = V.fov || 50; const car = s.car >= 0 ? s.p[s.car] : null, b = s.ball, los = s.los;
+    let px, py, pz, lx, ly, lz, w = 5, fov = V.fov || 50, free = false; const car = s.car >= 0 ? s.p[s.car] : null, b = s.ball, los = s.los;
     if (s.replay) { const R = s.replay, f = b.m === 'held' && car ? car : b; const side = R.side; const k = this.t * .12; if (R.cam === 0) { px = side * 15.5; py = 2.1; pz = f.z - dirOf(R.team) * 5; lx = f.x; ly = 1.2; lz = f.z; fov = 38; } else if (R.cam === 1) { px = f.x * .5; py = 5.5; pz = f.z + dirOf(R.team) * 15; lx = f.x; ly = 1.1; lz = f.z; fov = 34; } else { px = f.x + Math.cos(k * 5 + side) * 7; pz = f.z + Math.sin(k * 5 + side) * 7; py = 2.4; lx = f.x; ly = 1.1; lz = f.z; fov = 46; } w = 5; }
     else if (s.phase === 'menu') { const a = this.t * .05; px = Math.sin(a) * 30; pz = Math.cos(a) * 52; py = 9 + Math.sin(a * 2) * 2; lx = 0; ly = 6.5; lz = -Math.cos(a) * 14; w = 2; fov = 52; }
     else if (s.phase === 'coin') { const a = -.9 + this.t * .1; px = Math.sin(a) * 12; pz = Math.cos(a) * 12; py = 3; lx = 0; ly = 1.5; lz = 0; w = 3; fov = 44; }
@@ -26,11 +28,15 @@ export class Director {
     else {
       const pre = s.phase === 'set', focus = b.m === 'air' ? b : car || b; let fx = focus.x, fz = focus.z, vx = focus.vx || 0, vz = focus.vz || 0;
       if (b.m === 'air') { const u = clamp(b.t / Math.max(.2, b.T), 0, 1); fx = b.x * (1 - u * .55) + b.tx * u * .55; fz = b.z * (1 - u * .55) + b.tz * u * .55; vx = vz = 0; }
-      if (!onD || this.dview === 'offense') { const drop = pre ? los - d * 4.4 : car && !kicked && !s.live.thrown && !s.live.ran && !s.live.turnover ? Math.min(fz * d, los * d - 1.5) * d : fz; const far = b.m === 'air' ? 1.5 : 0; px = fx * .72 + clamp(vx * .12, -1.2, 1.2); py = V.up + (pre ? .9 : 0) + far; pz = drop - d * (V.back + (pre ? 3.2 : 0) + far); lx = fx * .86 + clamp(vx * .3, -2.4, 2.4); ly = .9; lz = drop + d * V.look + clamp(vz * d, 0, 9) * .25 * d; }
+      if (!onD || this.dview === 'offense') { const drop = pre ? los - d * 4.4 : car && !kicked && !s.live.thrown && !s.live.ran && !s.live.turnover ? Math.min(fz * d, los * d - 1.5) * d : fz; const far = b.m === 'air' ? 1.5 : 0, passer = car && !pre && !kicked && !s.live.thrown && !s.live.ran && !s.live.turnover && !s.live.caught, runner = car && !pre && !passer; const kb = runner ? .8 : passer ? 1.06 : 1, ku = runner ? .78 : passer ? 1.14 : 1; // up and back to read the field, in tight behind a runner
+        px = fx * .72 + clamp(vx * .12, -1.2, 1.2); py = V.up * ku + (pre ? .9 : 0) + far; pz = drop - d * (V.back * kb + (pre ? 3.2 : 0) + far); lx = fx * .86 + clamp(vx * .3, -2.4, 2.4); ly = .9; lz = drop + d * V.look * (passer ? 1.2 : 1) + clamp(vz * d, 0, 9) * .25 * d; }
       else { // defending: stand behind the defence, close enough to read your man, with the ball always in shot
         const m = me || focus, mix = pre ? .45 : smooth(16, 4, hyp(m.x - fx, m.z - fz)) * .35; const deep = pre ? clamp((los - m.z) * d, 2, 14) : Math.max(0, (fz - m.z) * d); const zd = Math.min(m.z * d, fz * d - 2), away = smooth(12, 24, fz * d - zd), z0 = (zd + (Math.max(zd, fz * d - 11) - zd) * away) * d; px = lerp(m.x * (.62 - mix * .4) + fx * (.24 + mix * .4), fx * .8, away); py = V.up + .6 + clamp(Math.abs(m.z - fz) * .09, 0, 3); pz = (pre ? los - d * deep : z0) - d * (V.back + (pre ? 2.5 : -.5)); py += pre ? 1.6 : 0; fov -= pre ? 0 : 3; lx = m.x * .3 + fx * .6; ly = .8; lz = (pre ? los : fz) + d * 2.5; }
       w = pre ? 4 : b.m === 'air' ? 4.2 : 6.5; if (me && me.act === ACT.NONE) fov += clamp(hyp(me.vx, me.vz) - 7, 0, 3) * .9;
+      this.still += dt; const mv = me ? hyp(me.vx, me.vz) : 9; if (pre) this.yawT *= Math.exp(-4 * dt); else if (this.still > 1.1 && mv > 2) this.yawT *= Math.exp(-1.6 * dt); if (!me) this.yawT = 0; this.yaw += (this.yawT - this.yaw) * (1 - Math.exp(-16 * dt)); free = true;
+      if (s.slow < 1) fov -= (1 - s.slow) * 13;
     }
+    if (!free) { this.yaw = this.yawT = 0; } else if (Math.abs(this.yaw) > .002) { const o = me || car || b, c = Math.cos(this.yaw), n = Math.sin(this.yaw), R = (x, z) => [o.x + (x - o.x) * c + (z - o.z) * n, o.z + (z - o.z) * c - (x - o.x) * n]; [px, pz] = R(px, pz); [lx, lz] = R(lx, lz); w = 14; }
     px = clamp(px, -31, 31); const lim = 64; if (!V.side && s.phase !== 'menu' && !s.replay) pz = clamp(pz, -lim - 4, lim + 4);
     // Near the back wall trade distance for height rather than clipping into the stands.
     const key = s.replay ? 'r' + s.replay.id + s.replay.cam : ['menu', 'coin', 'half', 'over'].includes(s.phase) ? s.phase : s.phase === 'kickset' ? 'k' + s.serial : ''; const cutNow = this.snap || key !== this.key && (key || this.key) || Math.hypot(px - this.p[0].x, pz - this.p[2].x) > 38; this.key = key; this.snap = false;

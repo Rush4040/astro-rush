@@ -149,7 +149,7 @@ function cover(g, p) {
   const o = 1 - p.team, d = dirOf(o), a = p.as || { t:'zone', x:0, z:8, r:8 }, k = g.cpu(p.team), T = g.live.t, qb = g.p[o * 7];
   const wx = x => clamp(g.bx + x * d, -16, 16), fake = g.live.fake && T > .35 && T < 1.15 + (p.r.cov < 80 ? .25 : 0);
   if (fake && p.slot < 2 && a.t !== 'man' && a.t !== 'blitz' && a.t !== 'deep') return seek(p, p.x + (g.bx - p.x) * .2, g.los + 3 * d, false);
-  if (a.t === 'blitz') { if (T < .22) return seek(p, p.x, p.z, false); const past = (p.z - g.los) * d < .6; const x = past ? qb.x + qb.vx * .25 : wx(a.gap), z = past ? qb.z + qb.vz * .25 : g.los - .5 * d; const m = seek(p, x, z, true, 0); if (dist(p, qb) < 1.55) m.btn = BTN.B; return m; }
+  if (a.t === 'blitz') { if (T < (g.isHuman(1 - p.team) ? .85 : .22)) return seek(p, p.x, p.z, false); const past = (p.z - g.los) * d < .6; const x = past ? qb.x + qb.vx * .25 : wx(a.gap), z = past ? qb.z + qb.vz * .25 : g.los - .5 * d; const m = seek(p, x, z, true, 0); if (dist(p, qb) < 1.55) m.btn = BTN.B; return m; }
   if (a.t === 'spy') { const m = seek(p, qb.x * .9 + g.bx * .1, g.los + 4 * d, false); m.fx = qb.x; m.fz = qb.z; return m; }
   if (a.t === 'box') { const c = g.car >= 0 ? g.p[g.car] : qb; if (T > 1.6) { const r = g.p[o * 7 + 1]; return trail(g, p, r, d, .3); } const m = seek(p, wx(a.x) * .6 + c.x * .4, g.los + (T < .4 ? a.z : 1.5) * d, true); m.fx = c.x; m.fz = c.z; return m; }
   if (a.t === 'man') { const r = g.p[o * 7 + a.m]; if (a.press && T < .5 && !p.pressed) { if (dist(p, r) < 1.35) { p.pressed = true; r.slow = .45 + (p.r.str - 60) * .006; r.vx *= .35; r.vz *= .35; } else { const m = seek(p, r.x, r.z + d * .7, true, .6); m.fx = r.x; m.fz = r.z; return m; } } return trail(g, p, r, d, k.react); }

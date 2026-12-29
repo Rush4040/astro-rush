@@ -2,13 +2,11 @@
 // Every joint value is degrees in body axes (x = pitch, y = twist, z = side), so poses read like directions to an actor.
 import { ACT } from '../sim/core.js';
 import { clamp, hyp, smooth, wrap } from '../sim/math.js';
+import { gait } from './capture.js';
 export const JOINTS = ['pelvis','spine1','spine2','spine3','neck','head','clavicle.L','upperarm.L','forearm.L','hand.L','clavicle.R','upperarm.R','forearm.R','hand.R','thigh.L','calf.L','foot.L','toe.L','thigh.R','calf.R','foot.R','toe.R'];
 const N = 22, PEL = 0, SP1 = 1, SP2 = 2, SP3 = 3, NECK = 4, HEAD = 5, UAL = 7, FAL = 8, HL = 9, UAR = 11, FAR = 12, HR = 13, THL = 14, CAL = 15, FTL = 16, THR = 18, CAR = 19, FTR = 20;
 export const POSE = N * 3 + 2; // + lift, + ground-mode
 const LIFT = N * 3, GROUND = N * 3 + 1, D = Math.PI / 180, L1 = .456, L2 = .476, ANK = .082;
-const cyc = (a, p) => { const n = a.length, f = ((p % 1) + 1) % 1 * n, i = Math.floor(f), t = f - i, a0 = a[(i + n - 1) % n], a1 = a[i % n], a2 = a[(i + 1) % n], a3 = a[(i + 2) % n]; return a1 + .5 * t * (a2 - a0 + t * (2 * a0 - 5 * a1 + 4 * a2 - a3 + t * (3 * (a1 - a2) + a3 - a0))); };
-const RUN = { th: [30,20,6,-8,-20,-26,-14,14,44,64,62,46], kn: [16,32,34,25,15,22,62,102,114,90,50,20], ft: [6,-12,-26,-22,0,18,12,0,-6,-8,-4,2] };
-const WALK = { th: [24,18,9,0,-9,-16,-16,-2,14,26,30,28], kn: [4,12,14,8,5,8,26,52,58,42,18,4], ft: [0,-4,-5,-8,-10,-2,14,6,-2,-6,-6,-4] };
 const set = (o, j, x, y = 0, z = 0) => { j *= 3; o[j] = x; o[j + 1] = y; o[j + 2] = z; };
 const add = (o, j, x, y = 0, z = 0) => { j *= 3; o[j] += x; o[j + 1] += y; o[j + 2] += z; };
 // forward = swing the arm ahead, out = away from the ribs, turn = rotate inward, bend = elbow
@@ -24,7 +22,7 @@ const key = (u, ...k) => { for (let i = 1; i < k.length; i++) if (u < k[i][0]) {
 const tmp = T(), tgt = T();
 
 export class Motion {
-  constructor(id) { this.id = id; this.cur = T(); this.first = true; this.phase = id * .37 % 1; this.py = 1; this.bank = 0; this.lean = 0; this.hip = 0; this.vx = this.vz = 0; this.v = 0; this.act = 0; this.blend = 1; this.reach = 0; this.back = false; this.root = { pitch: 0, roll: 0, yaw: 0, y: 1 }; this.seed = (id * 7919 % 97) / 97; }
+  constructor(id) { this.id = id; this.cur = T(); this.g = new Float32Array(67); this.air = 0; this.first = true; this.phase = id * .37 % 1; this.py = 1; this.bank = 0; this.lean = 0; this.hip = 0; this.vx = this.vz = 0; this.v = 0; this.act = 0; this.blend = 1; this.reach = 0; this.back = false; this.root = { pitch: 0, roll: 0, yaw: 0, y: 1 }; this.seed = (id * 7919 % 97) / 97; }
   // c: {ball holder?, qb pocket?, engaged?, ball position relative info, time}
   update(p, c, dt) {
     const o = tgt; o.fill(0); o[GROUND] = 1; const sf = Math.sin(p.face), cf = Math.cos(p.face);
@@ -34,16 +32,15 @@ export class Motion {
     let rel = v > .6 ? wrap(Math.atan2(p.vx, p.vz) - p.face) : 0; if (Math.abs(rel) > 1.9) this.back = true; else if (Math.abs(rel) < 1.45) this.back = false; if (this.back) rel = wrap(rel + Math.PI);
     this.hip += (clamp(rel, -1.35, 1.35) - this.hip) * k; const hip = this.hip / D;
     const step = .5 + .178 * s, dir = this.back ? -1 : 1; this.phase += dir * s * dt / (2 * step); const f = this.phase;
-    const go = smooth(.25, 1.5, s), run = smooth(2.4, 5.8, s) * (this.back ? .35 : 1), b = (a, w, q) => cyc(a, q) * run + cyc(w, q) * (1 - run), amp = go * (this.back ? .8 : 1);
-    // legs
-    const idle = 1 - go, sway = Math.sin(c.time * 1.7 + this.seed * 9), stance = c.ready ? 1 : .35;
-    for (const [q, TH, CA, FT, sg] of [[f, THL, CAL, FTL, 1], [f + .5, THR, CAR, FTR, -1]]) { const th = b(RUN.th, WALK.th, q) * amp + idle * (10 + 14 * stance), kn = b(RUN.kn, WALK.kn, q) * go + idle * (14 + 30 * stance), ft = b(RUN.ft, WALK.ft, q) * go + idle * (th - kn) * 1; set(o, TH, -th, 0, sg * (idle * (3 + 7 * stance) - 3 * run)); set(o, CA, kn); set(o, FT, ft); }
-    // trunk and arms
-    const tw = Math.cos((f - .79) * 6.2832), swing = 16 + 36 * run; const lean = (2 + s * 1.95 * (this.back ? -.2 : 1)) * go + this.lean * .8 + idle * (4 + 14 * stance + sway * .8);
-    trunk(o, lean, tw * -13 * go, tw * 2.5 * run); add(o, SP1, 0, -hip * .32); add(o, SP2, 0, -hip * .32); add(o, SP3, 0, -hip * .36);
-    set(o, PEL, lean * .25, hip + tw * 7 * go, -this.bank + tw * 2.5 * run); add(o, SP2, 0, 0, this.bank * .35); add(o, HEAD, 0, 0, this.bank * .4);
-    // Elbows drive back past the ribs and the hands come up to the chin; the arm opens a little on the way back.
-    const arm = (q, F) => F(o, (q * swing - 4 * run) * go + lean * .7 + idle * (12 + 20 * stance), 9 + 7 * run - q * 3 * run, (10 + 14 * Math.max(0, q)) * run + idle * 18, 24 + (62 + q * 20) * run + idle * (12 + 30 * stance)); arm(-tw, armL); arm(tw, armR);
+    const go = smooth(.25, 1.5, s), run = smooth(2.4, 5.8, s) * (this.back ? .35 : 1);
+    // Recorded walk, jog and sprint, blended by speed. Standing still is a set stance.
+    const idle = 1 - go, sway = Math.sin(c.time * 1.7 + this.seed * 9), stance = c.ready ? 1 : .35, G = gait(this.g, this.back ? Math.min(s, 3) : s, f);
+    for (let i = 0; i < N * 3; i++) o[i] = G[i] * go; this.air = G[66] * go * run; const tw = Math.cos((f - .79) * 6.2832);
+    const il = 10 + 14 * stance, ik = 14 + 30 * stance; for (const [TH, CA, FT, sg] of [[THL, CAL, FTL, 1], [THR, CAR, FTR, -1]]) { add(o, TH, -il * idle, 0, sg * idle * (3 + 7 * stance)); add(o, CA, ik * idle); add(o, FT, (il - ik) * idle); }
+    // Leaning into speed changes and corners; a flat-out runner stands taller than one still accelerating.
+    const lean = this.lean * .9 - (this.back ? G[0] * go * .8 : 6 * smooth(6, 8.5, s)) + idle * (4 + 14 * stance + sway * .8);
+    add(o, SP1, lean * .4, -hip * .32, 0); add(o, SP2, lean * .35, -hip * .32, this.bank * .35); add(o, SP3, lean * .25, -hip * .36); add(o, NECK, -lean * .35); add(o, HEAD, -lean * .4 - G[0] * go * .35, 0, this.bank * .4); add(o, PEL, lean * .25, hip, -this.bank);
+    const x = tmp; armL(x, lean * .7 + 12 + 20 * stance, 9, 18, 36 + 30 * stance); armR(x, lean * .7 + 12 + 20 * stance, 9, 18, 36 + 30 * stance); for (const j of [UAL, FAL, HL, UAR, FAR, HR]) add(o, j, x[j * 3] * idle, x[j * 3 + 1] * idle, x[j * 3 + 2] * idle);
     this.carry(o, p, c, tw * go, run);
     this.action(o, p, c, dt);
     // Reach for a pass that is about to arrive.
@@ -54,7 +51,7 @@ export class Motion {
     // plant the lower foot on the turf
     const pp = cur[0], drop = (t, ca, ft) => { const a = (cur[t * 3] + pp) * D, kk = a + cur[ca * 3] * D, tt = kk + cur[ft * 3] * D; return (L1 * Math.cos(a) + L2 * Math.cos(kk)) * Math.cos((cur[t * 3 + 2]) * D) + ANK + Math.max(0, Math.sin(tt)) * .15 + Math.max(0, -Math.sin(tt)) * .05; };
     const h = Math.max(drop(THL, CAL, FTL), drop(THR, CAR, FTR)) - .012; this.py = h > this.py ? h : Math.max(h, this.py - dt * (.5 + 4 * (1 - run * go))); const g = cur[GROUND];
-    this.root.y = this.py * g + cur[LIFT] * (1 - g) + p.y; return cur;
+    this.root.y = (this.py + this.air) * g + cur[LIFT] * (1 - g) + p.y; return cur;
   }
   carry(o, p, c, tw, run) {
     if (!c.has) return; if (c.pocket) { trunk(o, 6, -14); set(o, PEL, 2, o[1], o[2]); armL(o, 40, 6, 42, 96); armR(o, 34, 14, 34, 108); return; }
@@ -94,3 +91,11 @@ export class Motion {
   }
 }
 export function spinYaw(p) { return p.act === ACT.SPIN ? p.ad * smooth(0, 1, clamp(p.at / .5, 0, 1)) * Math.PI * 2 : 0; }
+
+// Relaxed standing poses for the bench.
+export function posed(name) {
+  const o = T(); set(o, HEAD, -2); trunk(o, 3); legL(o, 3, 7, 5); legR(o, -4, 5, 7);
+  if (name === 'stand') { armL(o, 6, 9, 14, 18); armR(o, 2, 10, 14, 14); } else if (name === 'hips') { trunk(o, 1, 6); armL(o, -16, 40, 62, 84); armR(o, -16, 40, 62, 84); } else if (name === 'folded') { trunk(o, -2, -5); armL(o, 30, 5, 64, 92); armR(o, 36, 5, 64, 98); }
+  else if (name === 'lean') { trunk(o, 30); legL(o, 20, 34, 7); legR(o, 16, 32, 8); armL(o, 48, 9, 20, 24); armR(o, 48, 9, 20, 24); } else { trunk(o, -5); armL(o, 162, 18, 0, 22); armR(o, 156, 20, 0, 30); }
+  return o;
+}
