@@ -1,0 +1,27 @@
+Astro Rush recorded footsteps and stadium crowd
+
+Footsteps_Mountain_Boots_Grass_Mono.wav by Nox_Sound
+Source: https://freesound.org/people/Nox_Sound/sounds/556042/
+License: CC0 1.0 Universal
+https://creativecommons.org/publicdomain/zero/1.0/
+Recording: https://cdn.freesound.org/previews/556/556042_9250976-hq.mp3
+Files: grass-walk-1.wav, grass-walk-2.wav, grass-walk-3.wav, grass-walk-4.wav,
+grass-run-1.wav, grass-run-2.wav, grass-run-3.wav, grass-run-4.wav
+Source recording: mountain boots walking and running on grass.
+Adaptations: short impact excerpts, level adjustment, smooth tail attenuation,
+edge fades, and mono 24 kHz PCM resampling.
+
+Football Crowd - Minute Silence then whistle blow - Crowd cheer - Southampton Vs Hull at Saint Mary's Stadium.wav
+by Quistard
+Source: https://freesound.org/people/Quistard/sounds/237676/
+Licensed under Creative Commons Attribution 3.0 Unported (CC BY 3.0)
+https://creativecommons.org/licenses/by/3.0/
+Recording: https://cdn.freesound.org/previews/237/237676_2378802-hq.mp3
+Files: stadium-roar-loop.mp3, stadium-reaction-1.mp3, stadium-reaction-2.mp3
+Adaptations: stadium recording excerpted from source 63.5–72.5 seconds;
+350 ms endpoint crossfade for the loop; reaction excerpts 63.5–66.2 and
+69.8–72.5 seconds; level attenuation, edge fades and stereo 24 kHz MP3 encoding.
+These adaptations do not imply endorsement by Quistard.
+
+Exact source intervals, processing, hashes, sizes and technical audio levels
+are in recording-manifest.json.
