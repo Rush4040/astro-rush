@@ -1,0 +1,4 @@
+// How long does a quarterback who just stands there have? Prints sack-time percentiles per difficulty.
+import { Game } from '../src/sim/sim.js';
+for (const diff of [0, 1, 2]) { const T = []; for (let s = 1; s <= 260; s++) { const g = new Game({ seed: s * 77 + diff, teams: [0, 1], diff, practice: true, humans: [{ team: 0 }] }); const id = ['slants', 'curls', 'cross', 'verts', 'flood'][s % 5]; let t = null; for (let i = 0; i < 1500; i++) { if (g.phase === 'call') g.command(0, { t: 'call', id }); g.step([{ mx: 0, mz: 0, sp: false, a: g.phase === 'set' ? 1 : 0 }]); if (g.phase === 'live') t = g.live.t; if (t && g.phase === 'dead') break; } if (t) T.push(t); }
+  T.sort((a, b) => a - b); console.log(['Rookie', 'Pro', 'All-Pro'][diff], 'p10', T[T.length * .1 | 0].toFixed(2), 'median', T[T.length >> 1].toFixed(2), 'p90', T[T.length * .9 | 0].toFixed(2)); }

@@ -1,0 +1,9 @@
+// Runs several CPU v CPU batches at once and prints combined balance numbers.
+import { spawn } from 'node:child_process'; const [per = 5, w = 6, diff = 1] = process.argv.slice(2).map(Number); const A = {};
+const T0 = Date.now(); const outs = await Promise.all(Array.from({ length: w }, (_, i) => new Promise(r => { let o = ''; const c = spawn(process.execPath, [new URL('./run.mjs', import.meta.url).pathname.replace(/^\/(\w:)/, '$1').replaceAll('%20', ' '), per, 11 + i, diff, '--json']); c.stdout.on('data', d => o += d); c.stderr.on('data', d => o += d); c.on('close', () => r(o)); })));
+for (const o of outs) { let j; try { j = JSON.parse(o); } catch { console.log('FAILED', o.slice(0, 1500)); process.exit(1); } for (const k in j) A[k] = (A[k] || 0) + j[k]; }
+const n = A.n, f = (x, d = 2) => (x || 0).toFixed(d);
+console.log(`${n} games in ${((Date.now() - T0) / 1000).toFixed(0)}s | min ${f(A.min / n, 1)} pts ${f(A.pts / n, 1)} margin ${f(A.margin / n, 1)} W ${A.w0 || 0}-${A.w1 || 0}-${A['w-1'] || 0}`);
+console.log(`PASS att/g ${f(A.s_att / n, 1)} comp ${f(100 * A.s_comp / A.s_att, 1)}% YPA ${f(A.s_pass / A.s_att, 1)} INT ${f(100 * A.ev_int / A.s_att, 1)}% sack ${f(100 * A.sack / (A.s_att + A.sack), 1)}% | RUN car/g ${f(A.s_car / n, 1)} YPC ${f(A.s_rush / A.s_car, 1)} | fum/g ${f(A.ev_fumble / n)} broken/g ${f(A.ev_broke / n, 1)} tips/g ${f(A.ev_tip / n)} swats/g ${f(A.ev_swat / n)} 20+/g ${f(A.explosive / n, 1)} TD/g ${f(A.ev_td / n, 1)} FG/g ${f(A.pts3 / n, 1)} play ${f(A.T / A.Tn, 1)}s`);
+console.log(Object.keys(A).filter(k => k.startsWith('p_')).sort((a, b) => A['py_' + b.slice(2)] / A[b] - A['py_' + a.slice(2)] / A[a]).map(k => `${k.slice(2)} ${f(A['py_' + k.slice(2)] / A[k], 1)}(${A[k]})`).join('  '));
+console.log(Object.keys(A).filter(k => k.startsWith('why')).map(k => k.slice(4) + ':' + A[k]).join(' '));
