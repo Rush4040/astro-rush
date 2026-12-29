@@ -1,17 +1,11 @@
 // Plays recorded human motion. Gaits feed the pose maths in motion.js; one-off clips (throws, falls, cuts) take over the joints directly.
 import * as T from 'three';
-import { CLIPS, DATA, GAITS } from './capture-data.js';
+import { CLIPS, DATA } from './capture-data.js';
 import { ACT } from '../sim/core.js';
 import { clamp, lerp } from '../sim/math.js';
 const raw = Uint8Array.from(atob(DATA), c => c.charCodeAt(0)), Q16 = new Int16Array(raw.buffer); let at = 0; for (const k in CLIPS) { CLIPS[k].o = at; at += CLIPS[k].n * 88; }
 // The falls were recorded jumping onto a mat, so their heights are fitted to somebody standing on grass.
 const fit = (c, a, b) => { const y = c.y, y0 = y[0], y1 = y[y.length - 1]; c.h = y.map(v => b + (v - y1) / (y0 - y1) * (a - b)); }; fit(CLIPS.fallF, .92, .2); fit(CLIPS.fallB, .92, .19); fit(CLIPS.dive, .86, .21); for (const k in CLIPS) CLIPS[k].h ||= CLIPS[k].y.map(v => v / 1000);
-const COLS = 67, N = GAITS[0].f.length;
-// Whole-body pose for a running speed and a point in the stride (0 = left foot lands).
-export function gait(out, speed, phase) {
-  let i = speed < GAITS[1].v ? 0 : 1; const a = GAITS[i], b = GAITS[i + 1], w = clamp((speed - a.v) / ((i ? 6 : b.v) - a.v), 0, 1), x = ((phase % 1) + 1) % 1 * N, k = Math.floor(x) % N, n = (k + 1) % N, t = x - Math.floor(x);
-  for (let c = 0; c < COLS; c++) out[c] = lerp(lerp(a.f[k][c], a.f[n][c], t), lerp(b.f[k][c], b.f[n][c], t), w) * (c === 66 ? .001 : .1); return out;
-}
 const A = ACT, UP = 1, ALL = 2, q0 = new T.Quaternion(), q1 = new T.Quaternion();
 export class Capture {
   constructor() { this.key = ''; this.from = Array.from({ length: 22 }, () => new T.Quaternion()); this.fade = 1; this.y = 0; this.w = 0; this.load = 0; this.last = Array.from({ length: 22 }, () => new T.Quaternion()); this.ly = 1; }

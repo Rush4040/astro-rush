@@ -66,7 +66,8 @@ export class LocalMatch extends Match {
   // Returns the time scale the visuals should run at.
   update(dt, read) {
     if (this.rec.clip) { this.acc = 0; const k = this.rec.play(this.view, dt); if (k < 0) { this.endReplay(); return 1; } return k; }
-    const k = this.view.slow = this.net && !this.g.slo ? 1 : slowAt(this.g.tick, this.g.slo); this.acc += Math.min(dt, .12) * k; let n = 0; while (this.acc >= DT && n++ < 8) { this.acc -= DT; this.tick(n === 1 ? this.last = read(dt) : { ...this.last, a: 0 }); if (this.rec.clip) return 1; } if (n > 8) this.acc = 0;
+    const k = this.view.slow = this.net && !this.g.slo ? 1 : slowAt(this.g.tick, this.g.slo); this.acc += Math.min(dt, .12) * k; this.since = (this.since || 0) + dt; let n = 0; // on a fast screen most frames have no tick: controls still get every millisecond
+    while (this.acc >= DT && n++ < 8) { this.acc -= DT; const real = this.since; if (n === 1) this.since = 0; this.tick(n === 1 ? this.last = read(real) : { ...this.last, a: 0 }); if (this.rec.clip) return 1; } if (n > 8) this.acc = 0;
     this.view.blend(this.a, this.b, clamp(this.acc / DT, 0, 1)); return k;
   }
 }

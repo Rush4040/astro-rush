@@ -2,7 +2,7 @@
 // Every joint value is degrees in body axes (x = pitch, y = twist, z = side), so poses read like directions to an actor.
 import { ACT } from '../sim/core.js';
 import { clamp, hyp, smooth, wrap } from '../sim/math.js';
-import { gait } from './capture.js';
+import { gait, swing, stepLength } from './stride.js';
 export const JOINTS = ['pelvis','spine1','spine2','spine3','neck','head','clavicle.L','upperarm.L','forearm.L','hand.L','clavicle.R','upperarm.R','forearm.R','hand.R','thigh.L','calf.L','foot.L','toe.L','thigh.R','calf.R','foot.R','toe.R'];
 const N = 22, PEL = 0, SP1 = 1, SP2 = 2, SP3 = 3, NECK = 4, HEAD = 5, UAL = 7, FAL = 8, HL = 9, UAR = 11, FAR = 12, HR = 13, THL = 14, CAL = 15, FTL = 16, THR = 18, CAR = 19, FTR = 20;
 export const POSE = N * 3 + 2; // + lift, + ground-mode
@@ -12,8 +12,9 @@ const add = (o, j, x, y = 0, z = 0) => { j *= 3; o[j] += x; o[j + 1] += y; o[j +
 // forward = swing the arm ahead, out = away from the ribs, turn = rotate inward, bend = elbow
 const armL = (o, fwd, out, turn, bend, wrist = 0) => { set(o, UAL, -fwd, -turn, out - 14); set(o, FAL, -bend); set(o, HL, -wrist); };
 const armR = (o, fwd, out, turn, bend, wrist = 0) => { set(o, UAR, -fwd, turn, 14 - out); set(o, FAR, -bend); set(o, HR, -wrist); };
-const legL = (o, fwd, knee, out = 0, foot = null) => { set(o, THL, -fwd, 0, out); set(o, CAL, knee); set(o, FTL, foot ?? fwd - knee); };
-const legR = (o, fwd, knee, out = 0, foot = null) => { set(o, THR, -fwd, 0, -out); set(o, CAR, knee); set(o, FTR, foot ?? fwd - knee); };
+// The body model's legs are splayed by SPL degrees at rest. Taking that out here stands the feet under the hips, and the sole is always kept flat side to side.
+const SPL = 6; const legL = (o, fwd, knee, out = 0, foot = null) => { set(o, THL, -fwd, 0, out - SPL); set(o, CAL, knee); set(o, FTL, foot ?? fwd - knee - o[0], 7, SPL - out); };
+const legR = (o, fwd, knee, out = 0, foot = null) => { set(o, THR, -fwd, 0, SPL - out); set(o, CAR, knee); set(o, FTR, foot ?? fwd - knee - o[0], -7, out - SPL); };
 const trunk = (o, lean, twist = 0, side = 0) => { set(o, SP1, lean * .4, twist * .3, side * .4); set(o, SP2, lean * .35, twist * .35, side * .3); set(o, SP3, lean * .25, twist * .35, side * .3); set(o, NECK, -lean * .35, -twist * .3); set(o, HEAD, -lean * .4, -twist * .45); };
 const T = () => new Float32Array(POSE);
 const mix = (a, b, w, from, to) => { for (let i = from; i < to; i++) a[i] += (b[i] - a[i]) * w; };
@@ -31,37 +32,41 @@ export class Motion {
     const lat = clamp((ax * cf - az * sf) * 1.5, -26, 26), fore = clamp((ax * sf + az * cf) * 1.2, -20, 16); this.bank += (lat - this.bank) * k * .6; this.lean += (fore - this.lean) * k * .6;
     let rel = v > .6 ? wrap(Math.atan2(p.vx, p.vz) - p.face) : 0; if (Math.abs(rel) > 1.9) this.back = true; else if (Math.abs(rel) < 1.45) this.back = false; if (this.back) rel = wrap(rel + Math.PI);
     this.hip += (clamp(rel, -1.35, 1.35) - this.hip) * k; const hip = this.hip / D;
-    const step = .5 + .178 * s, dir = this.back ? -1 : 1; this.phase += dir * s * dt / (2 * step); const f = this.phase;
+    const step = stepLength(s), dir = this.back ? -1 : 1; this.phase += dir * s * dt / (2 * step); const f = this.phase;
     const go = smooth(.25, 1.5, s), run = smooth(2.4, 5.8, s) * (this.back ? .35 : 1);
     // Recorded walk, jog and sprint, blended by speed. Standing still is a set stance.
     const idle = 1 - go, sway = Math.sin(c.time * 1.7 + this.seed * 9), stance = c.ready ? 1 : .35, G = gait(this.g, this.back ? Math.min(s, 3) : s, f);
     for (let i = 0; i < N * 3; i++) o[i] = G[i] * go; this.air = G[66] * go * run; const tw = Math.cos((f - .79) * 6.2832);
-    const il = 10 + 14 * stance, ik = 14 + 30 * stance; for (const [TH, CA, FT, sg] of [[THL, CAL, FTL, 1], [THR, CAR, FTR, -1]]) { add(o, TH, -il * idle, 0, sg * idle * (3 + 7 * stance)); add(o, CA, ik * idle); add(o, FT, (il - ik) * idle); }
+    // Standing: weight on one leg, the other a little ahead and softer at the knee; lower, wider and even when the ball is about to be snapped.
+    const x = tmp, near = c.ready ? 1 : 0, sd = this.seed > .5 ? 1 : -1, lo = (fwd, k, w) => near ? [26 + fwd * .3, 44, w + 6] : [fwd, k, w]; legL(x, ...lo(sd > 0 ? 9 : 0, sd > 0 ? 15 : 5, 3 + this.seed * 2)); legR(x, ...lo(sd > 0 ? 0 : 9, sd > 0 ? 5 : 15, 3 + (1 - this.seed) * 2)); for (let i = LO0; i < LO1; i++) o[i] += x[i] * idle;
     // Leaning into speed changes and corners; a flat-out runner stands taller than one still accelerating.
-    const lean = this.lean * .9 - (this.back ? G[0] * go * .8 : 6 * smooth(6, 8.5, s)) + idle * (4 + 14 * stance + sway * .8);
+    const lean = this.lean * .9 - (this.back ? G[0] * go * .8 - 20 * go : 6 * smooth(6, 8.5, s)) + idle * (4 + 14 * stance + sway * .8);
     add(o, SP1, lean * .4, -hip * .32, 0); add(o, SP2, lean * .35, -hip * .32, this.bank * .35); add(o, SP3, lean * .25, -hip * .36); add(o, NECK, -lean * .35); add(o, HEAD, -lean * .4 - G[0] * go * .35, 0, this.bank * .4); add(o, PEL, lean * .25, hip, -this.bank);
-    const x = tmp; armL(x, lean * .7 + 12 + 20 * stance, 9, 18, 36 + 30 * stance); armR(x, lean * .7 + 12 + 20 * stance, 9, 18, 36 + 30 * stance); for (const j of [UAL, FAL, HL, UAR, FAR, HR]) add(o, j, x[j * 3] * idle, x[j * 3 + 1] * idle, x[j * 3 + 2] * idle);
+    // Arms: hanging loose when standing, driving opposite the legs when moving.
+    { const al = near ? lean * .6 + 16 : lean * .5 + 1 + sway, S1 = swing(this.s1 ||= [], f, s), S2 = swing(this.s2 ||= [], f + .5, s); if (near) { armL(x, al, 15, 22, 52); armR(x, al + 3, 15, 22, 48); } else { armL(x, al + 2, 11, 12, 15 + this.seed * 8); armR(x, al - 1, 11, 12, 21 - this.seed * 7); } for (const j of [UAL, FAL, HL, UAR, FAR, HR]) for (let c = 0; c < 3; c++) x[j * 3 + c] *= idle; const y = this.yy ||= T(); armL(y, S1[0] + lean * .5, S1[1], S1[2], S1[3]); armR(y, S2[0] + lean * .5, S2[1], S2[2], S2[3]); for (const j of [UAL, FAL, HL, UAR, FAR, HR]) for (let c = 0; c < 3; c++) o[j * 3 + c] = x[j * 3 + c] + y[j * 3 + c] * go; o[6 * 3] = o[6 * 3 + 1] = o[6 * 3 + 2] = o[10 * 3] = o[10 * 3 + 1] = o[10 * 3 + 2] = 0; }
     this.carry(o, p, c, tw * go, run);
     this.action(o, p, c, dt);
     // Reach for a pass that is about to arrive.
     let want = 0, hi = 0, side = 0; const B = c.ball; if (B && B.live && !c.has && (p.act === ACT.NONE || p.act === ACT.JUMP) && B.eta < .42 && B.d < 5) { want = smooth(.42, .12, B.eta) * smooth(5, 2.5, B.d); hi = clamp((B.y - p.y - 1.25) / 1, -.7, 1); side = clamp(wrap(Math.atan2(B.x - p.x, B.z - p.z) - p.face), -1.5, 1.5) / D; }
     this.reach += (want - this.reach) * (1 - Math.exp(-dt * 16)); if (want) { this.rh = hi; this.rs = side; } if (this.reach > .02) { const r = tmp; r.set(o); this.hands(r, this.rh || 0, this.rs || 0); mix(o, r, this.reach, UP0, UP1); }
+    // The shoulder blade lifts and swings with a raised arm.
+    for (const [c, u, s] of [[6, UAL, 1], [10, UAR, -1]]) { const h = clamp(-o[u * 3] - 55, 0, 110), out = clamp(s * o[u * 3 + 2] - 20, 0, 80); set(o, c, -h * .06, -s * h * .10, s * (h * .34 + out * .35)); o[u * 3 + 2] -= s * out * .35; }
     // settle
-    if (p.act !== this.act) { this.act = p.act; this.blend = 0; } this.blend = Math.min(1, this.blend + dt * 5); const rate = 16 + 30 * this.blend, w = this.first ? 1 : 1 - Math.exp(-dt * rate); this.first = false; const cur = this.cur; for (let i = 0; i < POSE; i++) cur[i] += (o[i] - cur[i]) * w;
+    if (p.act !== this.act) { this.act = p.act; this.blend = 0; } this.blend = Math.min(1, this.blend + dt * 5); const rate = 16 + 30 * this.blend + 160 * smooth(.6, 1, this.blend), w = this.first ? 1 : 1 - Math.exp(-dt * rate); this.first = false; const cur = this.cur; for (let i = 0; i < POSE; i++) cur[i] += (o[i] - cur[i]) * w;
     // plant the lower foot on the turf
     const pp = cur[0], drop = (t, ca, ft) => { const a = (cur[t * 3] + pp) * D, kk = a + cur[ca * 3] * D, tt = kk + cur[ft * 3] * D; return (L1 * Math.cos(a) + L2 * Math.cos(kk)) * Math.cos((cur[t * 3 + 2]) * D) + ANK + Math.max(0, Math.sin(tt)) * .15 + Math.max(0, -Math.sin(tt)) * .05; };
-    const h = Math.max(drop(THL, CAL, FTL), drop(THR, CAR, FTR)) - .012; this.py = h > this.py ? h : Math.max(h, this.py - dt * (.5 + 4 * (1 - run * go))); const g = cur[GROUND];
+    const h = Math.max(drop(THL, CAL, FTL), drop(THR, CAR, FTR)) - .012; this.py = h > this.py ? h : Math.max(h, this.py - dt * 5); const g = cur[GROUND];
     this.root.y = (this.py + this.air) * g + cur[LIFT] * (1 - g) + p.y; return cur;
   }
   carry(o, p, c, tw, run) {
     if (!c.has) return; if (c.pocket) { trunk(o, 6, -14); set(o, PEL, 2, o[1], o[2]); armL(o, 40, 6, 42, 96); armR(o, 34, 14, 34, 108); return; }
     armR(o, 6 + tw * 10, 16, 34, 112, 12); if (c.danger) armL(o, 26, 8, 56, 104); // both hands on it in traffic
   }
-  hands(o, hi, side) { const f = 82 + hi * 82, t = clamp(side, -70, 70); add(o, SP2, -hi * 8, t * .3); add(o, SP3, -hi * 8, t * .3); set(o, HEAD, -hi * 26, t * .35); armL(o, f, 4 - clamp(-side, -30, 30) * .2, 16, 26 - hi * 10, -20); armR(o, f, 4, 16, 26 - hi * 10, -20); }
+  hands(o, hi, side) { const f = 82 + hi * 82, t = clamp(side, -70, 70); add(o, SP2, -hi * 8, t * .3); add(o, SP3, -hi * 8, t * .3); set(o, HEAD, -hi * 26, t * .35); const wide = 4 + Math.max(0, hi) * 17; armL(o, f, wide - clamp(-side, -30, 30) * .2, 16 - Math.max(0, hi) * 14, 26 - hi * 10, -20); armR(o, f, wide, 16 - Math.max(0, hi) * 14, 26 - hi * 10, -20); }
   action(o, p, c) {
     const a = p.act, t = p.at, A = ACT, x = tmp;
     const up = (w = 1) => mix(o, x, w, UP0, UP1), lo = (w = 1) => mix(o, x, w, LO0, LO1), pel = () => { o[0] = x[0]; o[1] = x[1]; o[2] = x[2]; }; if (!a && !c.eng) return; x.set(o);
-    if (c.eng && (!a || a === A.SHED)) { const pump = Math.sin(c.time * 9 + this.id * 2) * 5; trunk(x, 20 + pump * .5, pump); set(x, HEAD, -20); set(x, PEL, 12, o[1] * .4, 0); armL(x, 74 + pump, 6, 16, 42, -40); armR(x, 74 - pump, 6, 16, 42, -40); const st = Math.sin(c.time * 7 + this.id) * 16; legL(x, 28 + st, 46, 9); legR(x, 4 - st, 40, 9); up(); lo(.85); pel(); return; }
+    if (c.eng && (!a || a === A.SHED)) { const pump = Math.sin(c.time * 9 + this.id * 2) * 5; trunk(x, 20 + pump * .5, pump, -13); set(x, HEAD, -16, 0, -8); set(x, PEL, 12, o[1] * .4, 0); armL(x, 74 + pump, 6, 16, 42, -40); armR(x, 74 - pump, 6, 16, 42, -40); const st = Math.sin(c.time * 7 + this.id) * 16; legL(x, 28 + st, 46, 9); legR(x, 4 - st, 40, 9); up(); lo(.85); pel(); return; }
     switch (a) {
       case A.STANCE: { trunk(x, 44); set(x, HEAD, -38); set(x, PEL, 34, 0, 0); armR(x, 82, 0, 8, 4); armL(x, 40, 10, 30, 80); legL(x, 84, 98, 9); legR(x, 62, 100, 9); up(); lo(); pel(); break; }
       case A.READY: { const off = c.wr; trunk(x, off ? 16 : 20, 0); set(x, HEAD, -14); set(x, PEL, off ? 10 : 12, 0, 0); const s = Math.sin(c.time * 2 + this.seed * 9) * 2; armL(x, 22 + s, 10, 24, off ? 50 : 62); armR(x, 22 + s, 10, 24, off ? 50 : 62); if (off) { legL(x, 40, 46, 2); legR(x, -8, 26, 2, 14); } else { legL(x, 38, 52, 12); legR(x, 38, 52, 12); } up(); lo(); pel(); break; }
@@ -75,7 +80,7 @@ export class Motion {
       case A.DIVE: { const u = clamp(t / .46, 0, 1); set(x, PEL, key(u, [0, 34], [.5, 74], [1, 86]), 0, 0); trunk(x, -10); set(x, HEAD, -34); if (c.has) { armR(x, 10, 12, 30, 118); armL(x, 150, 14, 0, 14); } else { armL(x, 158, 12, 4, 12); armR(x, 158, 12, 4, 12); } legL(x, -8, key(u, [0, 40], [1, 12]), 5, 40); legR(x, -20, key(u, [0, 14], [1, 26]), 5, 40); x[GROUND] = 0; x[LIFT] = key(u, [0, .86], [.35, .82], [1, .24]); mix(o, x, 1, 0, POSE); break; }
       case A.JUKE: { const s = p.ad, u = t / .36, w = Math.sin(Math.min(1, u) * Math.PI); x[2] += -s * 20 * w; trunk(x, 16, -s * 20 * w, s * 16 * w); if (s > 0) { legR(x, 16, 40, 26 * w, -10); legL(x, 48, 70, 2); } else { legL(x, 16, 40, 26 * w, -10); legR(x, 48, 70, 2); } armL(x, 40, 46 * w + 10, 0, 60); if (!c.has) armR(x, 40, 46 * w + 10, 0, 60); up(w); lo(w); o[2] = x[2]; break; }
       case A.SPIN: { const u = clamp(t / .5, 0, 1); trunk(x, 22, p.ad * 20); armL(x, 30, 10, 56, 110); armR(x, 20, 10, 50, 116); legL(x, 24 + Math.sin(u * 9) * 24, 50, 5); legR(x, 24 - Math.sin(u * 9) * 24, 50, 5); up(); lo(.8); break; }
-      case A.STIFF: { const s = p.ad || 1, u = t / .55, w = smooth(0, .15, u) * (1 - smooth(.75, 1, u)); trunk(x, 16, s * 14, s * 6); if (c.has || s > 0) armL(x, 78, 22, 0, 12); else armR(x, 78, 22, 0, 12); up(w); break; }
+      case A.STIFF: { const s = p.ad || 1, u = t / .55, w = smooth(0, .15, u) * (1 - smooth(.75, 1, u)); trunk(x, 16, s * 14, s * 6); if (c.has || s > 0) armL(x, 102, 20, 0, 10, -50); else armR(x, 102, 20, 0, 10, -50); up(w); break; }
       case A.TRUCK: { const u = t / .5, w = smooth(0, .2, u) * (1 - smooth(.7, 1, u)); trunk(x, 46, 16); set(x, HEAD, -26); armL(x, 40, 8, 60, 116); armR(x, 24, 8, 44, 118); up(w); o[0] += 14 * w; break; }
       case A.HURDLE: { const u = t / .6; trunk(x, 24); legL(x, key(u, [0, 40], [.35, 98], [.7, 70], [1, 24]), key(u, [0, 60], [.35, 60], [.7, 20], [1, 24]), 6, 0); legR(x, key(u, [0, -10], [.4, -16], [.75, 40], [1, 30]), key(u, [0, 40], [.4, 108], [.75, 90], [1, 40]), 8, 10); armL(x, 50, 50, 0, 40); lo(); up(.6); break; }
       case A.LUNGE: { const u = t / .42, w = smooth(0, .25, u) * (1 - smooth(.8, 1, u) * .5); trunk(x, 40); set(x, HEAD, -30); armL(x, 84, 30, 24, 28); armR(x, 84, 30, 24, 28); up(w); o[0] += 14 * w; break; }
@@ -95,7 +100,7 @@ export function spinYaw(p) { return p.act === ACT.SPIN ? p.ad * smooth(0, 1, cla
 // Relaxed standing poses for the bench.
 export function posed(name) {
   const o = T(); set(o, HEAD, -2); trunk(o, 3); legL(o, 3, 7, 5); legR(o, -4, 5, 7);
-  if (name === 'stand') { armL(o, 6, 9, 14, 18); armR(o, 2, 10, 14, 14); } else if (name === 'hips') { trunk(o, 1, 6); armL(o, -16, 40, 62, 84); armR(o, -16, 40, 62, 84); } else if (name === 'folded') { trunk(o, -2, -5); armL(o, 30, 5, 64, 92); armR(o, 36, 5, 64, 98); }
+  if (name === 'stand') { armL(o, 6, 9, 14, 18); armR(o, 2, 10, 14, 14); } else if (name === 'hips') { trunk(o, 1, 6); armL(o, -16, 40, 62, 84); armR(o, -16, 40, 62, 84); } else if (name === 'folded') { trunk(o, 0, -8); armL(o, 4, 10, 14, 22); armR(o, -16, 40, 62, 84); } // one hand on the hip
   else if (name === 'lean') { trunk(o, 30); legL(o, 20, 34, 7); legR(o, 16, 32, 8); armL(o, 48, 9, 20, 24); armR(o, 48, 9, 20, 24); } else { trunk(o, -5); armL(o, 162, 18, 0, 22); armR(o, 156, 20, 0, 30); }
   return o;
 }

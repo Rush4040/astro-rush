@@ -248,7 +248,7 @@ addEventListener('beforeunload', e => { if (role && match) e.preventDefault(); }
 $('#view').addEventListener('webglcontextlost', e => { e.preventDefault(); toast('Graphics paused. Reloading…'); setTimeout(() => location.reload(), 1500); });
 
 (async () => {
-  try { await Promise.all([world.load(touch ? 'models/athlete.glb' : 'models/athlete-hi.glb'), document.fonts.load('900 40px BC'), document.fonts.load('800 20px BC')]); } catch (e) { $('#boot p').textContent = 'The game could not load. Check your connection and refresh.'; $('#boot i').remove(); throw e; }
+  try { await Promise.all([world.load('models/athlete-hi.glb', touch), document.fonts.load('900 40px BC'), document.fonts.load('800 20px BC')]); } catch (e) { $('#boot p').textContent = 'The game could not load. Check your connection and refresh.'; $('#boot i').remove(); throw e; }
   startDemo(); fit(); world.quality(S.quality); await world.warm(); const c = location.hash.slice(1).toUpperCase(); if (/^[A-Z0-9]{5}$/.test(c)) online(c); else menu(); last = performance.now(); requestAnimationFrame(raf); $('#boot').classList.add('done'); setTimeout(() => $('#boot').remove(), 600); document.body.dataset.ready = 1;
 })();
 // Used by the automated tests.
