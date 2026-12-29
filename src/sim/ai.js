@@ -39,10 +39,10 @@ function carrierBtn(g, p) {
   for (const q of g.p) {
     if (q.team === p.team || isDown(q) || q.eng >= 0) continue;
     const r = dist(p, q); if (r > 2.5 || facing(p, q) < .1) continue;
-    if (rnd(g) > 3.2 * k.move * DT) continue;
+    if (rnd(g) > 2.6 * k.move * DT) continue;
     if (q.act === ACT.DIVE) return BTN.H;
     const u = rnd(g); if (p.r.str > 72 && u < .4) return BTN.C;
-    return u < .75 ? BTN.A : BTN.B;
+    return u < .7 ? BTN.A : u < .9 || p.r.str < 74 ? BTN.B : BTN.Q;
   }
   if ((g.first - p.z) * d > 0 && (g.first - p.z) * d < 1.8 && g.live.t > 1) { const q = nearest(enemies(g, p).filter(free), p); if (q && dist(p, q) < 1.6 && rnd(g) < .05) return BTN.D; }
   return 0;
@@ -134,7 +134,7 @@ function pursue(g, p, c) {
   }
   let m = seek(p, clamp(x, -17.4, 17.4), z, true, 0);
   if (gap < 5) { // break down: match the runner's speed and close the gap, instead of flying past him
-    const s = topSpeed(p), tau = gap < 2 ? .22 : .42, vx = c.vx + (c.x - p.x) / tau, vz = c.vz + (c.z - p.z) / tau, n = hyp(vx, vz) || 1, k = Math.min(1, n / s); m = { mx: vx / n * k, mz: vz / n * k, sp: true };
+    const cv = hyp(c.vx, c.vz) || 1, front = ((p.x - c.x) * c.vx + (p.z - c.z) * c.vz) / cv > gap * .45, s = topSpeed(p), tau = gap < 2 ? .22 : .42, f = front ? .3 : 1, vx = c.vx * f + (c.x - p.x) / tau, vz = c.vz * f + (c.z - p.z) / tau, n = hyp(vx, vz) || 1, k = Math.min(1, n / s); m = { mx: vx / n * k, mz: vz / n * k, sp: true }; if (front) { m.fx = c.x; m.fz = c.z; } // square up and step into him, never turn your back
   }
   if (free(p) && p.cd <= 0 && !p.act) {
     const back = facing(c, p) < -.3, closing = -((c.x - p.x) * (c.vx - p.vx) + (c.z - p.z) * (c.vz - p.vz)) / (gap || 1);

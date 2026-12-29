@@ -260,7 +260,8 @@ export class Game {
       if (tired) return;
       if (a & BTN.A) { const fx = Math.sin(p.face), fz = Math.cos(p.face); let s = m.mx * fz - m.mz * fx; if (Math.abs(s) < .25) { const q = this.nearFoe(p, 5); s = q >= 0 ? -((this.p[q].x - p.x) * fz - (this.p[q].z - p.z) * fx) : 1; } s = s >= 0 ? 1 : -1; v = Math.max(v, 3); setAct(p, ACT.JUKE, s); p.vx = fx * v * .72 + fz * s * 5.6; p.vz = fz * v * .72 - fx * s * 5.6; p.cd = .75; p.st -= 13; }
       else if (a & BTN.B) { setAct(p, ACT.SPIN, rnd(this) < .5 ? 1 : -1); p.vx *= .88; p.vz *= .88; p.cd = 1; p.st -= 14; }
-      else if (a & BTN.C) { const q = this.nearFoe(p, 2.6), front = q >= 0 && facing(p, this.p[q]) > .55; setAct(p, front && v > 5 ? ACT.TRUCK : ACT.STIFF, q >= 0 ? Math.sign((this.p[q].x - p.x) * Math.cos(p.face) - (this.p[q].z - p.z) * Math.sin(p.face)) || 1 : 1); p.cd = 1; p.st -= 15; }
+      else if (a & BTN.C) { const q = this.nearFoe(p, 3.2); setAct(p, ACT.STIFF, q >= 0 ? Math.sign((this.p[q].x - p.x) * Math.cos(p.face) - (this.p[q].z - p.z) * Math.sin(p.face)) || 1 : 1); p.cd = .95; p.st -= 13; }
+      else if (a & BTN.Q) { setAct(p, ACT.TRUCK); p.cd = 1; p.st -= 16; }
       else if (a & BTN.H) { setAct(p, ACT.HURDLE); p.cd = 1.1; p.st -= 18; }
       if (p.act) { p.moves = (p.moves || 0) + 1; p.moveT = this.t; }
       return;
@@ -272,7 +273,7 @@ export class Game {
   }
   animate(dt) {
     for (const p of this.p) {
-      p.at += dt; const D = DUR[p.act]; p.y = 0;
+      p.at += dt; const D = DUR[p.act]; p.y = 0; if (Math.abs(p.x) > 22.5) { p.x = Math.sign(p.x) * 22.5; p.vx = 0; } if (Math.abs(p.z) > 63.5) { p.z = Math.sign(p.z) * 63.5; p.vz = 0; } // the wall
       if (p.act === ACT.JUMP || p.act === ACT.HURDLE) { const u = p.at / D; p.y = (p.act === ACT.JUMP ? 3.4 : 3.1) * u * (1 - u); }
       if (p.act === ACT.THROW && p.throw && p.at > .2) this.release(p);
       if (D && p.at >= D) { if (p.act === ACT.DIVE) { const c = this.car === p.id && this.phase === 'live'; setAct(p, ACT.DOWN, 0); if (c) this.endPlay('Down by diving'); } else if (p.act === ACT.DOWN) { if (this.phase === 'live') setAct(p, ACT.GETUP); } else setAct(p, 0); }
@@ -316,20 +317,20 @@ export class Game {
     if (c.z * d < -BACK + .2) { this.endPlay('Out of the end zone'); return; }
     for (const q of this.p) {
       if (q.team === T || q.eng >= 0 || q.tcd > 0 || q.act === ACT.DOWN || q.act === ACT.GETUP || q.act === ACT.TACKLED || q.act === ACT.STUMBLE) continue;
-      const e = dist(q, c), reach = q.act === ACT.DIVE ? 1.15 : q.act === ACT.LUNGE ? 1.12 : .88; if (e > reach) continue; if (q.act !== ACT.DIVE && facing(q, c) < -.1) continue; if (L.grace > L.t) continue;
+      const e = dist(q, c), reach = q.act === ACT.DIVE ? 1.15 : q.act === ACT.LUNGE ? 1.12 : c.act === ACT.STIFF && c.at < .5 && facing(c, q) > -.2 ? 1.12 : .88; if (e > reach) continue; if (q.act !== ACT.DIVE && facing(q, c) < -.1) continue; if (L.grace > L.t) continue;
       q.tcd = .7; this.contact(q, c, 0); if (this.phase !== 'live' || this.car !== c.id) return;
     }
   }
   contact(q, c, bonus) {
     const front = facing(c, q), v = hyp(c.vx, c.vz), at = c.at, dive = q.act === ACT.DIVE, lunge = q.act === ACT.LUNGE; let k = .09 + bonus + (c.r.elu - q.r.tak) * .0042 + (c.r.str - q.r.str) * .0015 + (v > 7 && Math.abs(front) < .6 ? .04 : 0);
     const spam = Math.pow(.62, Math.max(0, (c.moves || 0) - 1));
-    if (c.act === ACT.JUKE) k += (at < .3 ? .5 : .2) * spam + (dive || lunge ? .16 : 0); else if (c.act === ACT.SPIN) k += (at < .4 ? .44 : .15) * spam + (front < 0 ? -.2 : .05);
-    else if (c.act === ACT.STIFF) k += front > -.35 ? (.4 + (c.r.str - q.r.str) * .004) * spam - (dive ? .25 : 0) : 0; else if (c.act === ACT.TRUCK) k += front > .4 ? (.36 + (c.r.str - q.r.str) * .007) * spam : 0; else if (c.act === ACT.HURDLE) k += dive ? .85 : (at > .1 && at < .45 ? .22 : -.05); else if (dive) k += .06;
+    if (c.act === ACT.JUKE) k += (at < .3 ? .5 : .2) * spam + (dive || lunge ? .16 : 0); else if (c.act === ACT.SPIN) k += (at < .42 ? .52 : .15) * spam + (front < 0 ? -.15 : .05);
+    else if (c.act === ACT.STIFF) k += front > -.35 && at < .55 ? (.80 + (c.r.str - q.r.str) * .004) * Math.sqrt(spam) - (dive ? .38 : 0) : 0; else if (c.act === ACT.TRUCK) k += front > .4 ? (.70 + (c.r.str - q.r.str) * .007) * spam : 0; else if (c.act === ACT.HURDLE) k += dive ? .85 : (at > .1 && at < .45 ? .22 : -.05); else if (dive) k += .06;
     if (c.act === ACT.THROW) k -= .05; if (c.slot === 0 && !this.live.ran) k -= .02; if (lunge && !(c.act)) k -= .03;
     for (const o of this.p) if (o.team === q.team && o !== q && !isDown(o) && dist(o, c) < 1.7) k -= .1;
     const cd = this.cpu(q.team); if (!this.isHuman(q.team)) k += this.diff === 0 ? .06 : 0;
     k = clamp(k, .02, .88);
-    if (rnd(this) < k) { const s = Math.sign((q.x - c.x) * Math.cos(c.face) - (q.z - c.z) * Math.sin(c.face)) || 1; if (dive) { q.vx *= .5; q.vz *= .5; } else { setAct(q, ACT.STUMBLE, s); q.vx = q.vx * .3; q.vz = q.vz * .3; } q.tcd = 1.2; if (c.act !== ACT.HURDLE && c.act !== ACT.JUKE) { c.vx *= .82; c.vz *= .82; } if (!c.act) { setAct(c, ACT.STIFF, s); c.at = .15; } this.emit('broke', { pid: c.id }); return; }
+    if (rnd(this) < k) { const s = Math.sign((q.x - c.x) * Math.cos(c.face) - (q.z - c.z) * Math.sin(c.face)) || 1; if (dive) { q.vx *= .5; q.vz *= .5; } else { setAct(q, ACT.STUMBLE, s); q.vx = q.vx * .3; q.vz = q.vz * .3; if (c.act === ACT.STIFF || c.act === ACT.TRUCK) { const n = hyp(q.x - c.x, q.z - c.z) || 1, f = c.act === ACT.STIFF ? 4.4 : 3.6; q.vx = (q.x - c.x) / n * f + c.vx * .25; q.vz = (q.z - c.z) / n * f + c.vz * .25; } } q.tcd = 1.2; if (c.act !== ACT.HURDLE && c.act !== ACT.JUKE) { const f = c.act === ACT.STIFF ? .94 : .82; c.vx *= f; c.vz *= f; } if (!c.act) { setAct(c, ACT.STIFF, s); c.at = .15; } if (c.act === ACT.STIFF) c.at = Math.min(c.at, .16); this.emit('broke', { pid: c.id, stiff: c.act === ACT.STIFF }); return; }
     const closing = hyp(c.vx - q.vx, c.vz - q.vz), hard = closing > 10.5 || dive && closing > 8.5;
     const fum = L_fum(this, c, hard, dive); c.act === ACT.THROW && c.throw && (c.throw = null);
     if (rnd(this) < fum) { this.fumble(c, q); return; }
