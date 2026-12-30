@@ -334,7 +334,7 @@ export class Game {
   }
   // A tackler holds on: he is dragged round behind the way the runner falls, and lands across his legs.
   holdOn(dt) {
-    for (const p of this.p) { if (p.act !== ACT.TACKLED && p.act !== ACT.DIVE && p.act !== ACT.DOWN) { p.tf = undefined; p.with = -1; continue; } if (p.tf !== undefined) p.face = turn(p.face, p.tf, (p.with >= 0 ? 9 : 7) * dt); const c = p.with >= 0 ? this.p[p.with] : null; if (!c || c.fall === undefined || !isDown(c) || c.act === ACT.GETUP || p.act === ACT.DOWN && p.at > .1) continue; const s = Math.sin(c.fall), k = Math.cos(c.fall), m = 1 - Math.exp(-10 * dt); p.x += (c.x - s * 1.02 + k * .36 * p.side - p.x) * m; p.z += (c.z - k * 1.02 - s * .36 * p.side - p.z) * m; p.vx = c.vx; p.vz = c.vz; }
+    for (const p of this.p) { if (p.act !== ACT.TACKLED && p.act !== ACT.DIVE && p.act !== ACT.DOWN) { p.tf = undefined; p.with = -1; continue; } if (p.tf !== undefined) p.face = turn(p.face, p.tf, (p.with >= 0 ? 9 : 7) * dt); const c = p.with >= 0 ? this.p[p.with] : null; if (!c || c.fall === undefined || !isDown(c) || c.act === ACT.GETUP || p.act === ACT.DOWN && p.at > .1) continue; const s = Math.sin(c.fall), k = Math.cos(c.fall), m = 1 - Math.exp(-10 * dt), back = c.ad < 0 && c.act === ACT.TACKLED && c.at > .2 || c.act === ACT.DOWN && c.ad < 0, w = back ? .70 : .36, l = back ? .92 : 1.02; /* on his back his legs lie toward the tackler, so the tackler ends up beside them */ p.x += (c.x - s * l + k * w * p.side - p.x) * m; p.z += (c.z - k * l - s * w * p.side - p.z) * m; p.vx = c.vx; p.vz = c.vz; }
   }
   carrierChecks() {
     const c = this.p[this.car], T = c.team, d = dirOf(T), L = this.live;

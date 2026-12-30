@@ -2,6 +2,7 @@ import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneRig } from 'three/addons/utils/SkeletonUtils.js';
 import { lighten } from './lighten.js';
+import { logo } from './logos.js';
 import { build } from './body.js';
 import { Arm } from './limbs.js';
 import { JOINTS, Motion, spinYaw , posed } from './motion.js';
@@ -17,8 +18,8 @@ export async function loadAthlete(url, light) {
   build(meshes, rest); if (light) for (const m of meshes) lighten(m.geometry, m.material.name === 'Main' ? 1500 : 5500); return { src, rest };
 }
 
-function numberTexture(num, name, fg, edge) {
-  const c = document.createElement('canvas'); c.width = 256; c.height = 256; const x = c.getContext('2d'); x.textAlign = 'center'; x.lineJoin = 'round'; x.fillStyle = fg; x.strokeStyle = edge;
+function numberTexture(num, name, fg, edge, team, hl, he) { // left half: number and name, right half: the helmet mark
+  const c = document.createElement('canvas'); c.width = 512; c.height = 256; const x = c.getContext('2d'); x.save(); x.translate(256, 0); logo(x, team, hl, he); x.restore(); x.textAlign = 'center'; x.lineJoin = 'round'; x.fillStyle = fg; x.strokeStyle = edge;
   x.font = '900 40px "Barlow Condensed", Impact, sans-serif'; x.fillText(name.toUpperCase(), 128, 44, 220); x.font = '900 196px "Barlow Condensed", Impact, sans-serif'; x.lineWidth = 16; x.strokeText(num, 128, 218, 236); x.fillText(num, 128, 218, 236);
   const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4; return t;
 }
@@ -37,28 +38,28 @@ function kitMaterial(base, u, still) {
 #endif`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
       flat varying float vKit; varying vec3 vBind; varying float vBack; uniform vec3 cMain, cAlt, cTrim, cSkin, cHelm; uniform vec4 uGear; uniform sampler2D tNum; uniform float uDim; float hz(vec3 p){ return fract(sin(dot(p, vec3(127.1,311.7,74.7))) * 43758.5453); } float ns(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(mix(hz(i),hz(i+vec3(1,0,0)),f.x),mix(hz(i+vec3(0,1,0)),hz(i+vec3(1,1,0)),f.x),f.y),mix(mix(hz(i+vec3(0,0,1)),hz(i+vec3(1,0,1)),f.x),mix(hz(i+vec3(0,1,1)),hz(i+vec3(1,1,1)),f.x),f.y),f.z); }
-      float cloth(vec3 p, int k){ float o = 0.; if (k == 1) { float low = smoothstep(1.36, 1.08, p.y), ax = sqrt(p.x * p.x + .0016); float f = ns(vec3(p.x * 11. + p.y * 3., p.y * 15., p.z * 9.)); float g = ns(vec3(p.x * 14. - p.y * 6., p.y * 12. + p.x * 5., p.z * 14.)); o = (f * .009 + g * .003) * (.25 + low); } else if (k == 3) o = ns(vec3(p.x * 16., p.y * 24. + p.z * 7., p.z * 16.)) * .0018; return o; }
+      float cloth(vec3 p, int k){ float o = 0.; if (k == 1) { float low = smoothstep(1.36, 1.08, p.y), ax = sqrt(p.x * p.x + .0016); float f = ns(vec3(p.x * 11. + p.y * 3., p.y * 15., p.z * 9.)); float g = ns(vec3(p.x * 14. - p.y * 6., p.y * 12. + p.x * 5., p.z * 14.)); float fold = pow(1. - abs(ns(vec3(p.x * 7. + p.y * 9., p.y * 7. - ax * 12., p.z * 8. + 3.)) * 2. - 1.), 3.); o = (f * .010 + g * .004 + fold * .011) * (.35 + low); } else if (k == 3) { float kn = smoothstep(.72, .60, p.y) + smoothstep(.86, .98, p.y); float fold = pow(1. - abs(ns(vec3(p.x * 9., p.y * 22. + p.x * 10., p.z * 9.)) * 2. - 1.), 3.); o = fold * .0045 * (.25 + kn) + ns(vec3(p.x * 16., p.y * 24. + p.z * 7., p.z * 16.)) * .0014; } return o; }
       float band(float v, float c, float w){ float e = fwidth(v) + .0006; return smoothstep(w + e, w - e, abs(v - c)); }`)
       .replace('#include <map_fragment>', `#include <map_fragment>
       int kk = int(vKit + .5); bool armSleeve = false; { float l = dot(diffuseColor.rgb, vec3(.3,.59,.11)), ax = abs(vBind.x), y = vBind.y; vec3 c = diffuseColor.rgb;
         if (kk == 1) { c = cMain * .92; float arm = (1.515 - y) + (ax - .205) * .35, on = smoothstep(.235, .25, ax); c = mix(c, cAlt, on * max(band(arm, .098, .010), band(arm, .126, .010))); if (ax < .13 && y > 1.5) { float d = length(vec2(vBind.x, vBind.z - .02) * vec2(1., 1.05)); c = mix(c, cTrim, 0.); }
-          vec2 q = vec2(vBind.x * (vBack > 0. ? 1. : -1.) / .30 + .5, (y - (vBack > 0. ? 1.175 : 1.15)) / .33); if (q.x > 0. && q.x < 1. && q.y > 0. && q.y < (vBack > 0. ? .82 : 1.) && abs(vBack) > .25) { vec4 n = texture2D(tNum, q); c = mix(c, n.rgb, n.a); } }
-        else if (kk == 2) { c = cHelm; c = mix(c, cTrim, smoothstep(.036, .035, ax) * step(1.72, y)); c = mix(c, cAlt, smoothstep(.0225, .0215, ax) * step(1.72, y)); }
+          vec2 q = vec2(vBind.x * (vBack > 0. ? 1. : -1.) / .30 + .5, (y - (vBack > 0. ? 1.175 : 1.15)) / .33); if (q.x > 0. && q.x < 1. && q.y > 0. && q.y < (vBack > 0. ? .82 : 1.) && abs(vBack) > .25) { vec4 n = texture2D(tNum, vec2(clamp(q.x, .01, .99) * .5, q.y)); c = mix(c, n.rgb, n.a); } }
+        else if (kk == 2) { c = cHelm; c = mix(c, cTrim, smoothstep(.036, .035, ax) * step(1.72, y)); c = mix(c, cAlt, smoothstep(.0225, .0215, ax) * step(1.72, y)); vec2 q = vec2((vBind.z + .085) / .155, (y - 1.768) / .155); if (ax > .06 && q.x > 0. && q.x < 1. && q.y > 0. && q.y < 1.) { vec4 n = texture2D(tNum, vec2(q.x * .5 + .5, q.y)); c = mix(c, n.rgb, n.a); } }
         else if (kk == 3) { c = cAlt * .94; float t = clamp((1.009 - y) / .454, 0., 1.), cx = mix(.119, .166, t), cz = mix(-.008, .03, t); float s = step(cx, ax) * step(y, 1.055); c = mix(c, cMain, s * band(vBind.z, cz, .024)); c = mix(c, cTrim, s * max(band(vBind.z, cz - .031, .004), band(vBind.z, cz + .031, .004))); c = mix(c, cMain * .92, smoothstep(1.026, 1.028, y)); c = mix(c, cTrim, band(y, 1.018, .010)); } // shirt hangs over the waistband
         else if (kk == 4) c = cTrim;
-        else if (kk == 5) { c = cSkin * clamp(l * 5.2, .5, 1.3); float side = vBind.x > 0. ? uGear.x : uGear.y; if (ax > .2 && y < 1.5) { if (side > 2.5) { c = dot(cTrim, vec3(.3, .6, .1)) > .12 ? vec3(.022) : cTrim; armSleeve = true; } else if (side > 1.5) { if (y > 1.195 && y < 1.315) { c = vec3(.03); armSleeve = true; } } else if (side > .5 && y > .99 && y < 1.06) { c = vec3(.8); armSleeve = true; } if (y < .992) { c = mix(cAlt * .9, vec3(.035), step(.5, uGear.w)); armSleeve = true; } } }
+        else if (kk == 5) { c = cSkin * clamp(l * 5.2, .5, 1.3); if (y > 1.70 && ax > .062 && vBind.z < .075) c = vec3(.012); /* inside of the helmet */ float side = vBind.x > 0. ? uGear.x : uGear.y; if (ax > .2 && y < 1.5) { if (side > 2.5) { c = dot(cTrim, vec3(.3, .6, .1)) > .12 ? vec3(.022) : cTrim; armSleeve = true; } else if (side > 1.5) { if (y > 1.195 && y < 1.315) { c = vec3(.03); armSleeve = true; } } else if (side > .5 && y > .99 && y < 1.06) { c = vec3(.8); armSleeve = true; } if (y < .992) { c = mix(cAlt * .9, vec3(.035), step(.5, uGear.w)); armSleeve = true; } } }
         else if (kk == 6) { c = mix(cMain * .8, vec3(.8), smoothstep(.301, .299, y)); c = mix(c, cTrim, band(y, .325, .012)); }
         else if (kk == 7) { c = mix(vec3(.78), dot(cTrim, vec3(.3, .6, .1)) > .12 ? vec3(.8) : cTrim, step(.5, uGear.z) * .92); if (y < .034) c = vec3(.75); }
         else if (kk == 8) c = mix(cAlt * .9, vec3(.035), step(.5, uGear.w)); else if (kk == 9) c = mix(vec3(.62), cTrim, .75); else if (kk == 10) c = vec3(.012); else if (kk == 11) c = vec3(.012, .016, .022); else if (kk == 12) c = y < .015 ? vec3(.55) : vec3(.05);
         if (kk == 1 || kk == 3) { float wv = length(vViewPosition) < 6. ? sin(vBind.y * 900.) * sin((vBind.x + vBind.z) * 900.) : 0.; c *= 1. + wv * .06 * smoothstep(6., 2.5, length(vViewPosition)); }
         diffuseColor.rgb = c * uDim; }`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n if (kk == 2) roughnessFactor = .16; else if (kk == 11) roughnessFactor = .05; else if (kk == 9) roughnessFactor = .3; else if (kk == 5) roughnessFactor = armSleeve ? .7 : .48; else if (kk == 1) roughnessFactor = .72; else if (kk == 3) roughnessFactor = .5; else roughnessFactor = max(roughnessFactor, .5);')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n if (kk == 2) roughnessFactor = .16; else if (kk == 11) roughnessFactor = .05; else if (kk == 9) roughnessFactor = .3; else if (kk == 5) roughnessFactor = armSleeve ? .7 : .42; else if (kk == 1) roughnessFactor = .72; else if (kk == 3) roughnessFactor = .5; else roughnessFactor = max(roughnessFactor, .5);')
       .replace('#include <normal_fragment_maps>', `if (kk == 5) {
 #include <normal_fragment_maps>
-}\n if (kk == 1 || kk == 3) { float h = cloth(vBind, kk); vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), r1 = cross(sy, normal), r2 = cross(normal, sx); float dt = dot(sx, r1); vec3 gr = sign(dt) * (dFdx(h) * r1 + dFdy(h) * r2); normal = normalize(abs(dt) * normal - gr * 1.6); }`)
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n { float rim = pow(1. - clamp(dot(normal, normalize(vViewPosition)), 0., 1.), 3.); totalEmissiveRadiance += diffuseColor.rgb * rim * .35 * clamp(normal.y * .5 + .6, 0., 1.); }'); };
+}\n if ((kk == 1 || kk == 3) && length(vViewPosition) < 22.) { float h = cloth(vBind, kk), hx = cloth(vBind + dFdx(vBind), kk) - h, hy = cloth(vBind + dFdy(vBind), kk) - h; vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), r1 = cross(sy, normal), r2 = cross(normal, sx); float dt = dot(sx, r1); vec3 gr = sign(dt) * (hx * r1 + hy * r2); normal = normalize(abs(dt) * normal - gr * 1.5 * smoothstep(22., 10., length(vViewPosition))); }`)
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n { float rim = pow(1. - clamp(dot(normal, normalize(vViewPosition)), 0., 1.), 3.); totalEmissiveRadiance += diffuseColor.rgb * rim * .75 * clamp(normal.y * .5 + .65, 0., 1.); if (kk == 1 || kk == 3) totalEmissiveRadiance += vec3(.05) * pow(rim, .7); }'); };
   if (still) { const f = m.onBeforeCompile; m.onBeforeCompile = s => { f(s); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 posed, posedN;').replace('#include <defaultnormal_vertex>', 'objectNormal = posedN;\n#include <defaultnormal_vertex>').replace('#include <project_vertex>', 'transformed = posed;\n#include <project_vertex>'); }; }
-  m.customProgramCacheKey = () => 'kit9' + (still ? 's' : ''); return m;
+  m.customProgramCacheKey = () => 'kit12' + (still ? 's' : ''); return m;
 }
 
 export class Athlete {
@@ -73,7 +74,7 @@ export class Athlete {
   }
   dress(team, player) {
     const rnd = mulberry(player.num * 131 + player.name.length * 17), c = v => new T.Color(v); this.u.cMain.value.copy(c(team.main)); this.u.cAlt.value.copy(c(team.alt)); this.u.cTrim.value.copy(c(team.trim)); this.u.cHelm.value.copy(c(lum(c(team.alt)) < .06 ? team.alt : team.main)); this.u.cSkin.value.set(SKIN[Math.floor(rnd() * SKIN.length)]);
-    const dark = lum(c(team.main)) > .42; this.u.tNum.value?.dispose(); this.u.tNum.value = numberTexture(player.num, player.name, dark ? team.alt : '#ffffff', dark ? '#ffffff' : team.trim);
+    const dark = lum(c(team.main)) > .42; this.u.tNum.value?.dispose(); this.u.tNum.value = numberTexture(player.num, player.name, dark ? team.alt : '#ffffff', dark ? '#ffffff' : team.trim, team.id, team.alt, team.trim);
     // Builds: linemen carry real weight, backs are compact, receivers are lean. Width comes from the body shape, never from stretching it.
     const slot = this.id % 7, h = slot >= 4 ? 1.03 : slot === 1 ? .965 : slot === 0 ? 1.01 : 1; this.u.uBulk.value = slot >= 4 ? .85 + rnd() * .3 : slot === 1 ? .5 : slot === 0 ? .25 : .05 + rnd() * .2; const g = () => { const v = rnd(); return v < .3 ? 0 : v < .6 ? 1 : v < .8 ? 2 : 3; }; this.u.uGear.value.set(g(), g(), rnd() < .45 ? 1 : 0, rnd() < .4 ? 1 : 0); this.group.scale.setScalar(h); this.h = h;
   }
@@ -86,6 +87,8 @@ export class Athlete {
     { // a falling body folds at the hips and knees and lands with one leg drawn up, never flat as a board
       const dn = p.act === ACT.TACKLED || p.act === ACT.DOWN, back = m.supine, t = p.act === ACT.DOWN ? 9 : p.at, mid = dn ? Math.min(1, t / .16) * Math.max(0, Math.min(1, (.62 - t) / .3)) : 0, end = dn ? Math.min(1, t / .35) : 0, F = this.fold ||= new Float32Array(5), odd = this.id % 2, k = 1 - Math.exp(-dt * 14), G = back ? [30 * mid + 20 * end, 14 * mid + 5 * end, 52 * mid + 40 * end, 26 * mid + 12 * end, 13 * mid + 3 * end] : [22 * mid + 14 * end, 0, 40 * mid + 26 * end, 22 * mid + 8 * end, 5 * mid]; let any = 0;
       for (let i = 0; i < 5; i++) { F[i] += ((dn ? G[i] : 0) - F[i]) * k; any += Math.abs(F[i]); } if (any > .5) { const X = this.ax ||= new T.Vector3(1, 0, 0), q = this.fq ||= new T.Quaternion(), bend = (j, d) => this.body[j].multiply(q.setFromAxisAngle(X, d * D)); bend(odd ? 14 : 18, -F[0]); bend(odd ? 18 : 14, -F[1]); bend(odd ? 15 : 19, F[2]); bend(odd ? 19 : 15, F[3]); bend(1, F[4]); bend(2, F[4]); } } if (this.cap.free) y = this.stand(y, p);
+    { // once he is on the grass his shins and knees come down with him
+      const t = p.at, k = p.act === ACT.DOWN ? 1 : (p.act === ACT.TACKLED && !m.supine || p.act === ACT.DIVE) ? Math.max(0, Math.min(1, (t - .28) / .4)) : 0; this.lay = (this.lay || 0) + (k - (this.lay || 0)) * (1 - Math.exp(-dt * (k ? 14 : 6))); if (this.lay > .01) { const I = this.iq ||= new T.Quaternion(), s = this.lay * (m.supine ? .35 : 1); this.body[15].slerp(I, .78 * s); this.body[19].slerp(I, .78 * s); if (!m.supine) { this.body[14].slerp(I, .55 * s); this.body[18].slerp(I, .55 * s); } } }
     this.tumble(p, dt); this.hips(p.act === ACT.GETUP);
     if (p.act !== ACT.TACKLED && p.act !== ACT.DOWN && p.act !== ACT.DIVE && p.act !== ACT.GETUP) { const q = this.hq ||= new T.Quaternion(), r = this.hr ||= new T.Vector3(); q.copy(this.body[0]); for (let i = 1; i < 6; i++) q.multiply(this.body[i]); const ry = r.set(1, 0, 0).applyQuaternion(q).y, uy = r.set(0, 1, 0).applyQuaternion(q).y; if (uy > .3) this.body[5].multiply(q.setFromAxisAngle(r.set(0, 0, 1), -Math.atan2(ry, uy) * .8)); } // eyes stay level
     for (let i = 0; i < 22; i++) { const b = this.bones[i], u = b.userData; b.quaternion.copy(u.iw).multiply(this.body[i]).multiply(u.w); }
@@ -101,12 +104,12 @@ export class Athlete {
   tumble(p, dt) {
     const dn = p.act === ACT.TACKLED, kind = Math.abs(p.ad), S = this.rag ||= Array.from({ length: 9 }, () => [0, 0, 0, 0]), q = this.fq ||= new T.Quaternion(); if (dn && !this.wasDn) { this.jolt = 0; this.dirS = kind === 2 ? 1 : kind === 3 ? -1 : 0; this.rs = Math.abs(Math.sin(this.id * 12.9 + p.x * 7.7 + p.z * 3.1)); } this.wasDn = dn;
     const goal = dn || p.act === ACT.DOWN ? (this.dirS || 0) * 68 * Math.max(0, Math.min(1, (p.act === ACT.DOWN ? 1 : p.at - .06) / .34)) : 0; this.roll = (this.roll || 0) + (goal - (this.roll || 0)) * (1 - Math.exp(-dt * (dn ? 16 : 4.5))); if (Math.abs(this.roll) > .3) this.body[0].multiply(q.setFromAxisAngle(this.ay ||= new T.Vector3(0, 1, 0), this.roll * D));
-    if (Math.abs(this.roll) > 4) { const B = this.body, w = Math.min(1, Math.abs(this.roll) / 60) * .68, m = (this.rq ||= new T.Quaternion()).copy(B[14]).slerp(B[18], .5); B[14].slerp(m, w); B[18].slerp(m, w); } // lying on his side, one leg rests on the other
+    if (Math.abs(this.roll) > 4) { const B = this.body, w = Math.min(1, Math.abs(this.roll) / 60) * .88, m = (this.rq ||= new T.Quaternion()).copy(B[14]).slerp(B[18], .5); B[14].slerp(m, w); B[18].slerp(m, w); m.copy(B[15]).slerp(B[19], .5); B[15].slerp(m, w * .7); B[19].slerp(m, w * .7); const up = this.roll > 0 ? 14 : 18, Z = this.az ||= new T.Vector3(0, 0, 1), g = -Math.sign(this.roll) * w * D; B[up].premultiply(m.setFromAxisAngle(Z, 21 * g)); B[32 - up].premultiply(m.setFromAxisAngle(Z, 7 * g)); } // lying on his side, one leg rests on the other
     const kick = n => { const r = i => Math.sin(this.rs * 91 + i * 4.7 + n * 2.3), f = p.ad < 0 ? -1 : 1; S.forEach((s, i) => { s[1] += (f * 260 + r(i) * 300) * (n ? .6 : 1); s[3] += (this.dirS * 330 + r(i + 20) * 240) * (n ? .6 : 1); }); };
     if (dn && this.jolt === 0) { kick(0); this.jolt = 1; } else if (dn && this.jolt === 1 && p.at > .36) { kick(1); this.jolt = 2; }
     let live = 0; for (const s of S) { for (const i of [0, 2]) { s[i + 1] += (-95 * s[i] - 8.5 * s[i + 1]) * dt; s[i] = clampN(s[i] + s[i + 1] * dt, -48, 48); live += Math.abs(s[i]) + Math.abs(s[i + 1]) * .02; } } if (live < .4) return;
     // joint, forward/back share, sideways share, smallest bend allowed
-    [[5, .45, .4], [3, .22, .2], [7, 1, 1], [11, 1, 1], [8, -.8, 0], [12, -.8, 0], [14, .7, .4], [18, .7, .4], [15, .9, 0]].forEach(([j, a, b], i) => { const s = S[i], x = i === 4 || i === 5 ? -Math.abs(s[0] * a) : i === 8 ? Math.abs(s[0] * a) : s[0] * a; this.body[j].multiply(q.setFromEuler(this.e.set(x * D, 0, s[2] * b * D, 'XYZ'))); if (i === 8) this.body[19].multiply(q.setFromEuler(this.e.set(Math.abs(s[2] * a) * D, 0, 0, 'XYZ'))); });
+    [[5, .45, .4], [3, .22, .2], [7, 1, 1], [11, 1, 1], [8, -.8, 0], [12, -.8, 0], [14, .7, .4 - .3 * Math.min(1, Math.abs(this.roll) / 50)], [18, .7, .4 - .3 * Math.min(1, Math.abs(this.roll) / 50)], [15, .9, 0]].forEach(([j, a, b], i) => { const s = S[i], x = i === 4 || i === 5 ? -Math.abs(s[0] * a) : i === 8 ? Math.abs(s[0] * a) : s[0] * a; this.body[j].multiply(q.setFromEuler(this.e.set(x * D, 0, s[2] * b * D, 'XYZ'))); if (i === 8) this.body[19].multiply(q.setFromEuler(this.e.set(Math.abs(s[2] * a) * D, 0, 0, 'XYZ'))); });
   }
   // A still copy of this player in one standing pose, thinned out for use in the background.
   frozen(clip) {

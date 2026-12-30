@@ -3,7 +3,7 @@ import { clamp, hyp, lerp, smooth } from '../sim/math.js';
 import { ACT, dirOf } from '../sim/core.js';
 // Broadcast-style virtual operator. It keeps one heading for a whole play (your team always attacks away
 // from you), eases every move with critically damped springs and never cuts while the ball is live.
-export const VIEWS = { standard: { back: 12.5, up: 6.7, fov: 50, look: 9 }, close: { back: 8.6, up: 4.3, fov: 55, look: 8 }, wide: { back: 17.5, up: 11, fov: 48, look: 10 }, coach: { back: 13, up: 24, fov: 46, look: 11 }, broadcast: { side: 1 } };
+export const VIEWS = { standard: { back: 10.8, up: 5.7, fov: 50, look: 8.5 }, close: { back: 8.6, up: 4.3, fov: 55, look: 8 }, wide: { back: 17.5, up: 11, fov: 48, look: 10 }, coach: { back: 13, up: 24, fov: 46, look: 11 }, broadcast: { side: 1 } };
 class Spring { constructor(v = 0) { this.x = v; this.v = 0; } to(t, w, dt) { const f = 1 + 2 * dt * w, oo = w * w, h = dt * oo, hh = dt * h, det = 1 / (f + hh); const x = (f * this.x + dt * this.v + hh * t) * det; this.v = (this.v + h * (t - this.x)) * det; this.x = x; return x; } set(v) { this.x = v; this.v = 0; } }
 export class Director {
   constructor(cam) { this.cam = cam; this.p = [new Spring(), new Spring(8), new Spring(-20)]; this.l = [new Spring(), new Spring(), new Spring()]; this.f = new Spring(50); this.view = 'standard'; this.dview = 'behind'; this.shake = 0; this.yaw = this.yawT = 0; this.still = 9; this.key = ''; this.t = 0; }

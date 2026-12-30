@@ -19,7 +19,7 @@ const PICK = `vec3 pickS(float k){ k *= 8.; return k < 1. ? vec3(.80,.48,.29) : 
 export class Crowd {
   constructor(group, rows, ring, u, small, fill, renderer) {
     const r = mulberry(11), near = [], far = []; this.u = u; const cut = small ? 4 : 8;
-    rows.forEach(([off, y], row) => { const P = ring(off, 1000), n = Math.floor(P.tot / .9), into = row < cut ? near : far; for (let i = 0; i < n; i++) { if (r() > fill || (i % 34) < 1.6) continue; const f = (i + (row % 2) * .5) / n * 1000, a = P[Math.floor(f) % 1000], b = P[(Math.floor(f) + 1) % 1000], t = f % 1; into.push([a[0] + (b[0] - a[0]) * t, y, a[1] + (b[1] - a[1]) * t, Math.atan2(-a[2], -a[3]) + (r() - .5) * .3, r(), r(), r(), r() < 1 / (1 + Math.exp(a[1] / 7)) ? 0 : 1]); } });
+    rows.forEach(([off, y], row) => { const P = ring(off, 1000), n = Math.floor(P.tot / .9), into = row < cut ? near : far; for (let i = 0; i < n; i++) { if (r() > fill || (i % 34) < 1.6) continue; const f = (i + (row % 2) * .5) / n * 1000, a = P[Math.floor(f) % 1000], b = P[(Math.floor(f) + 1) % 1000], t = f % 1; into.push([a[0] + (b[0] - a[0]) * t, y, a[1] + (b[1] - a[1]) * t, Math.atan2(-a[2], -a[3]) + (r() - .5) * .3, r(), r(), r(), r() < (a[1] > 38 && a[0] > -6 ? .10 : .90) ? 0 : 1]); } });
     // Shuffled, so a thinner crowd has gaps everywhere instead of empty rows.
     for (const L of [near, far]) for (let i = L.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [L[i], L[j]] = [L[j], L[i]]; }
     const pics = this.flat(renderer, small); this.near3 = this.build(group, near, this.solid()); this.near2 = this.build(group, near, pics); this.far = this.build(group, far, pics); this.density(1);
@@ -28,8 +28,8 @@ export class Crowd {
   // Shared by both: who is on their feet, and how much light reaches the seat.
   common() { return `attribute vec4 seat, kind; uniform float time, hype; uniform vec2 side; uniform vec3 c0,c1,a0,a1; varying float vL; ${PICK}
     float stand(){ float h = mix(side.x, side.y, kind.w) * hype; return smoothstep(1. - h * .98, 1.08 - h * .98, kind.y); }
-    vec3 shirt(){ vec3 m = kind.w < .5 ? c0 : c1, a = kind.w < .5 ? a0 : a1; float k = fract(kind.y * 7.31); vec3 c = k < .56 ? m : k < .74 ? a : k < .86 ? vec3(.10,.13,.18) : vec3(.62,.65,.68); return mix(vec3(dot(c, vec3(.33))), c, .82) * (.55 + .5 * kind.z); }
-    void light(){ vL = (.30 + .42 * smoothstep(17., 1., seat.y)) * (.82 + .36 * kind.z); }
+    vec3 shirt(){ vec3 m = kind.w < .5 ? c0 : c1, a = kind.w < .5 ? a0 : a1; float k = fract(kind.y * 7.31), far = smoothstep(9., 20., seat.y); vec3 c = k < .50 ? m : k < .60 ? a * .7 : k < .80 ? vec3(.07,.09,.13) : k < .92 ? vec3(.20,.21,.23) : vec3(.42,.43,.45); c = mix(vec3(dot(c, vec3(.33))), c, .7) * (.55 + .4 * kind.z); return mix(c, m * .30 + vec3(.05), far * .55); }
+    void light(){ vL = (.34 + .50 * smoothstep(17., 1., seat.y)) * (.88 + .24 * kind.z); }
     vec3 place(vec3 p){ float c = cos(seat.w), s = sin(seat.w); return vec3(p.x * c + p.z * s, p.y, -p.x * s + p.z * c); }`; }
   solid() {
     const mat = new T.ShaderMaterial({ uniforms: this.u, side: T.DoubleSide, vertexShader: `attribute float part, arm; varying vec3 vC, vN; ${this.common()} ${SWING}

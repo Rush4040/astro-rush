@@ -20,9 +20,9 @@ export class Post {
       void main(){ vec3 c = texture2D(tC, u).rgb, p = vp(u), w = (iV * vec4(p, 1.)).xyz; float d = -p.z, sky = step(.9999, texture2D(tD, u).r);
         float out1 = max(smoothstep(20., 25., abs(w.x)), smoothstep(63., 67., abs(w.z))); float soft = max(out1 * smoothstep(14., 60., d), sky * .5); c = mix(c, texture2D(tS, u).rgb, soft * .85);
         if (useAO > .5) { float a = 0., k = 0.; for (int x = 0; x < 4; x++) for (int y = 0; y < 4; y++) { vec2 q = u + (vec2(x, y) - 1.5) * hp; float z = -vp(q).z, g = exp(-abs(z - d) * 5.); a += texture2D(tA, q).r * g; k += g; } a = k > .001 ? a / k : 1.; c *= mix(vec3(1.), mix(vec3(.10,.13,.16), vec3(1.), a), 1. - sky); }
-        c += texture2D(tB, u).rgb * .26 + texture2D(tE, u).rgb * .24; c = aces(c * 1.32);
+        c += texture2D(tB, u).rgb * .26 + texture2D(tE, u).rgb * .24; c += vec3(.030, .046, .058) * smoothstep(25., 130., d) * (1. - sky); c = aces(c * 1.42);
         float l = dot(c, vec3(.2126,.7152,.0722)); c = mix(vec3(l), c, 1.02); c = mix(c * vec3(.93,.99,1.06), c * vec3(1.04,1.005,.95), smoothstep(.1, .75, l)); c = mix(c, c * c * (3. - 2. * c), .22);
-        vec2 q = u - .5; c *= 1. - dot(q, q) * .5; c = mix(c * 12.92, 1.055 * pow(max(c, vec3(0.)), vec3(1. / 2.4)) - .055, step(.0031308, c)); c += (fract(sin(dot(gl_FragCoord.xy + time, vec2(12.9898, 78.233))) * 43758.5453) - .5) * .012; gl_FragColor = vec4(c, 1.); }`,
+        vec2 q = u - .5; c *= 1. - dot(q, q) * .3; c = mix(c * 12.92, 1.055 * pow(max(c, vec3(0.)), vec3(1. / 2.4)) - .055, step(.0031308, c)); c += (fract(sin(dot(gl_FragCoord.xy + time, vec2(12.9898, 78.233))) * 43758.5453) - .5) * .012; gl_FragColor = vec4(c, 1.); }`,
       { tD, iP, iV, tC: { value: this.main.texture }, tA: { value: this.half.texture }, tB: { value: this.q[2].texture }, tE: { value: this.e[1].texture }, tS: { value: this.q[1].texture }, px: { value: new T.Vector2() }, hp: { value: new T.Vector2() }, useAO: { value: 1 }, time: { value: 0 } });
   }
   size(w, h) { this.w = w; this.h = h; this.main.setSize(w, h); this.half.setSize(w >> 1, h >> 1); this.q.forEach(t => t.setSize(w >> 2, h >> 2)); this.e.forEach(t => t.setSize(w >> 4, h >> 4)); this.mOut.uniforms.hp.value.set(2 / w, 2 / h); }
