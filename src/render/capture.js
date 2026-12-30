@@ -13,7 +13,7 @@ export class Capture {
   pick(p, c, m, dt) {
     const t = p.at; this.load = c.pocket && p.act === A.NONE && p.ad === 1 ? Math.min(.42, this.load + dt) : 0;
     switch (p.act) {
-      case A.TACKLED: return p.ad > 0 ? ['fallF', t * 1.25, ALL] : ['fallB', .1 + t * 1.15, ALL];
+      case A.TACKLED: return p.ad > 0 ? ['fallF', 1.3 * t * t / (t + (c.tackler ? .15 : .07)), ALL] : ['fallB', .1 + 1.2 * t * t / (t + .06), ALL];
       case A.DOWN: return m.supine ? ['fallB', 9, ALL] : ['dive', 9, ALL];
       case A.DIVE: return ['dive', .02 + t * 1.6, ALL];
       case A.GETUP: return ['upF', (UPFROM + (1 - UPFROM) * (m.supine ? clamp((t - .34) / (GETUP - .34), 0, 1) : clamp(t / GETUP, 0, 1))) * CLIPS.upF.n / 30, ALL];
