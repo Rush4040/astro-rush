@@ -21,7 +21,7 @@ class Recorder {
   start(c) { if (!this.f.length) return false; const from = Math.max(c.from, this.f[0].tick); if (c.to - from < 40) return false; this.clip = { ...c, from, at: from, n: this.count++ }; return true; }
   // Slows down around the moment that mattered.
   play(view, dt) {
-    const c = this.clip, slow = Math.abs(c.at - c.mark) < 42 ? .42 : .85; c.at += dt * 60 * slow; if (c.at >= c.to) return -1;
+    const c = this.clip, slow = Math.abs(c.at - c.mark) < 36 ? .28 : .5; c.at += dt * 60 * slow; if (c.at >= c.to) return -1;
     let i = this.f.findIndex(q => q.tick > c.at); if (i < 1) i = i < 0 ? this.f.length - 1 : 1; const a = this.f[i - 1], b = this.f[i]; let I = this.infos[0]; for (const q of this.infos) if (q.tick <= c.at) I = q; else break;
     if (I && I.I !== c.I) { c.I = I.I; view.apply(I.I); }
     view.replay = { id: c.n, cam: c.at > c.mark - 60 ? (c.n + 1) % 3 : c.n % 3, side: c.side, team: c.team }; view.blend(a.f, b.f, clamp((c.at - a.tick) / Math.max(1, b.tick - a.tick), 0, 1)); return slow;
@@ -46,22 +46,24 @@ export class LocalMatch extends Match {
   /* friends */
   fast(ci, buf) { const d = new DataView(buf); if (buf.byteLength < 14 || d.getUint8(0) !== 9) return; const r = this.remote[ci] ||= { seq: 0, n: null, q: [], mx: 0, mz: 0, sp: false }, seq = d.getUint32(4, true); if (seq <= r.seq) return; r.seq = seq; r.sp = !!d.getUint8(1); r.mx = d.getInt8(2) / 127; r.mz = d.getInt8(3) / 127; const n = d.getUint16(8, true); if (r.n === null) r.n = n; const k = Math.min(4, (n - r.n) & 65535); r.n = n; for (let i = 4 - k; i < 4; i++) r.q.push(d.getUint8(10 + i)); if (r.q.length > 6) r.q.splice(0, r.q.length - 6); }
   gone(ci, on) { const c = this.g.ctl[ci]; if (c) { c.gone = on; delete this.remote[ci]; this.publish(true); } }
+  // The last play again, whenever the ball is dead.
+  watchAgain() { const g = this.g; if (this.rec.clip || !this.endT || !(g.phase === 'dead' && g.tick > this.endT + 30 || g.phase === 'call' && !this.net)) return false; const h = this.hot, mark = h ? h.mark : this.endT, c = { from: Math.max(this.snapT || 0, mark - 150), to: Math.min(g.tick, mark + 50), mark: mark - 14, team: h ? h.team : g.off, side: g.ball.x > 0 ? -1 : 1 }; this.due = 0; if (!this.rec.start(c)) return false; this.net?.send({ k: 'replay', c }); return true; }
   skip() { if (this.rec.clip) this.endReplay(); }
   endReplay() { this.rec.clip = null; this.view.replay = null; this.view.apply(this.I); this.net?.send({ k: 'replayEnd' }); }
   publish(force) {
-    const g = this.g, I = info(g), ev = g.ev.filter(e => e.id > this.seen); this.seen = g.evId; this.I = I; this.rec.info(g.tick, I); if (!this.rec.clip) this.view.apply(I);
+    const g = this.g, I = info(g), ev = g.ev.filter(e => e.id > this.seen); this.seen = g.evId; this.I = I; if (g.phase !== 'call') this.rec.info(g.tick, I); if (!this.rec.clip) this.view.apply(I);
     if (ev.length) { this.events.push(...ev); this.watch(ev); }
     if (this.net) { const s = JSON.stringify(I); if (force || ev.length || s !== this.sent) { this.sent = s; this.net.send({ k: 'i', tick: g.tick, I, ev }); } }
   }
   watch(ev) {
-    const g = this.g; for (const e of ev) { if (e.t === 'snap' || e.t === 'kick') { this.snapT = g.tick; this.hot = null; } if (HIGHLIGHT[e.t] || e.t === 'tackle' && e.sack && e.hard) if (!this.hot || HIGHLIGHT[e.t]) this.hot = { mark: g.tick, team: e.team ?? g.off }; if (e.t === 'dead' && this.hot && this.replays && !g.practice) this.due = g.tick + 105; }
+    const g = this.g; for (const e of ev) { if (e.t === 'snap' || e.t === 'kick') { this.snapT = g.tick; this.hot = null; } if (HIGHLIGHT[e.t] || e.t === 'tackle' && e.sack && e.hard) if (!this.hot || HIGHLIGHT[e.t]) this.hot = { mark: g.tick, team: e.team ?? g.off }; if (e.t === 'dead') this.endT = g.tick; if (e.t === 'dead' && this.hot && this.replays && !g.practice) this.due = g.tick + 105; }
   }
   tick(input) {
-    const g = this.g, was = g.phase; if (this.due && g.tick >= this.due) { const h = this.hot; this.due = 0; if (h && g.phase === 'dead') { const c = { from: Math.max(this.snapT || 0, h.mark - 230), to: Math.min(g.tick, h.mark + 60), mark: h.mark - 14, team: h.team, side: g.ball.x > 0 ? -1 : 1 }; if (this.rec.start(c)) { this.net?.send({ k: 'replay', c }); return; } } }
+    const g = this.g, was = g.phase; if (this.due && g.tick >= this.due) { const h = this.hot; this.due = 0; if (h && g.phase === 'dead') { const c = { from: Math.max(this.snapT || 0, h.mark - 130), to: Math.min(g.tick, h.mark + 60), mark: h.mark - 14, team: h.team, side: g.ball.x > 0 ? -1 : 1 }; if (this.rec.start(c)) { this.net?.send({ k: 'replay', c }); return; } } }
     const inp = []; inp[this.me] = input; this.remote.forEach((r, i) => { inp[i] = { mx: r.mx, mz: r.mz, sp: r.sp, a: r.q.shift() || 0 }; }); g.step(inp);
     const t = this.a; this.a = this.b; this.b = pack(g, t);
     const evs = g.evId !== this.seen, ph = g.phase !== was; if (evs || ph || g.tick % 6 === 0 || g.phase === 'kickset') this.publish(ph);
-    if (g.tick % 2 === 0) { this.rec.frame(g.tick, Float32Array.from(this.b)); if (this.net) { const acks = g.ctl.map((_, i) => this.remote[i]?.seq || 0); this.net.sendFast(encode(this.b, g.tick, acks)); } }
+    if (g.tick % 2 === 0) { if (g.phase !== 'call') this.rec.frame(g.tick, Float32Array.from(this.b)); if (this.net) { const acks = g.ctl.map((_, i) => this.remote[i]?.seq || 0); this.net.sendFast(encode(this.b, g.tick, acks)); } }
   }
   // Returns the time scale the visuals should run at.
   update(dt, read) {

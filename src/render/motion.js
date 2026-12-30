@@ -1,7 +1,7 @@
 // Procedural athlete animation. Pure maths: a view of one player in, 22 joint rotations out.
 // Every joint value is degrees in body axes (x = pitch, y = twist, z = side), so poses read like directions to an actor.
 import { ACT } from '../sim/core.js';
-import { clamp, hyp, smooth, wrap } from '../sim/math.js';
+import { lerp, clamp, hyp, smooth, wrap } from '../sim/math.js';
 import { gait, swing, stepLength } from './stride.js';
 export const JOINTS = ['pelvis','spine1','spine2','spine3','neck','head','clavicle.L','upperarm.L','forearm.L','hand.L','clavicle.R','upperarm.R','forearm.R','hand.R','thigh.L','calf.L','foot.L','toe.L','thigh.R','calf.R','foot.R','toe.R'];
 const N = 22, PEL = 0, SP1 = 1, SP2 = 2, SP3 = 3, NECK = 4, HEAD = 5, UAL = 7, FAL = 8, HL = 9, UAR = 11, FAR = 12, HR = 13, THL = 14, CAL = 15, FTL = 16, THR = 18, CAR = 19, FTR = 20;
@@ -32,16 +32,19 @@ export class Motion {
     const lat = clamp((ax * cf - az * sf) * 1.5, -26, 26), fore = clamp((ax * sf + az * cf) * 1.2, -20, 16); this.bank += (lat - this.bank) * k * .6; this.lean += (fore - this.lean) * k * .6;
     let rel = v > .6 ? wrap(Math.atan2(p.vx, p.vz) - p.face) : 0; if (Math.abs(rel) > 1.9) this.back = true; else if (Math.abs(rel) < 1.45) this.back = false; if (this.back) rel = wrap(rel + Math.PI);
     this.hip += (clamp(rel, -1.35, 1.35) - this.hip) * k; const hip = this.hip / D;
-    const step = stepLength(s), dir = this.back ? -1 : 1; this.phase += dir * s * dt / (2 * step); const f = this.phase;
+    this.quick = (this.quick || 0) + ((c.pocket ? smooth(6.6, 4.8, s) : 0) - (this.quick || 0)) * k; const qk = this.quick, step = stepLength(s) * (1 - .4 * qk), dir = this.back ? -1 : 1; this.phase += dir * s * dt / (2 * step); const f = this.phase;
     const go = smooth(.25, 1.5, s), run = smooth(2.4, 5.8, s) * (this.back ? .35 : 1);
     // Recorded walk, jog and sprint, blended by speed. Standing still is a set stance.
     const idle = 1 - go, sway = Math.sin(c.time * 1.7 + this.seed * 9), stance = c.ready ? 1 : .35, G = gait(this.g, this.back ? Math.min(s, 3) : s, f);
-    for (let i = 0; i < N * 3; i++) o[i] = G[i] * go; this.air = G[66] * go * run; const tw = Math.cos((f - .79) * 6.2832);
+    for (let i = 0; i < N * 3; i++) o[i] = G[i] * go; this.air = G[66] * go * run * (1 - .8 * qk);
+    if (qk > .01) for (const [t, ca, ft] of [[THL, CAL, FTL], [THR, CAR, FTR]]) { const a = o[t * 3], b = o[ca * 3]; o[t * 3] = lerp(a, a * .58 - 9, qk); o[ca * 3] = lerp(b, b * .5 + 15, qk); o[ft * 3] = lerp(o[ft * 3], -(o[t * 3] + o[ca * 3]) - o[0] + 6, qk * .7); } /* a passer: short, quick, low steps */ const tw = Math.cos((f - .79) * 6.2832);
     // Standing: weight on one leg, the other a little ahead and softer at the knee; lower, wider and even when the ball is about to be snapped.
     const x = tmp, near = c.ready ? 1 : 0, sd = this.seed > .5 ? 1 : -1, lo = (fwd, k, w) => near ? [26 + fwd * .3, 44, w + 6] : [fwd, k, w]; legL(x, ...lo(sd > 0 ? 9 : 0, sd > 0 ? 15 : 5, 3 + this.seed * 2)); legR(x, ...lo(sd > 0 ? 0 : 9, sd > 0 ? 5 : 15, 3 + (1 - this.seed) * 2)); for (let i = LO0; i < LO1; i++) o[i] += x[i] * idle;
     // Leaning into speed changes and corners; a flat-out runner stands taller than one still accelerating.
     const lean = this.lean * .9 - (this.back ? G[0] * go * .8 - 20 * go : 6 * smooth(6, 8.5, s)) + idle * (4 + 14 * stance + sway * .8);
     add(o, SP1, lean * .4, -hip * .32, 0); add(o, SP2, lean * .35, -hip * .32, this.bank * .35); add(o, SP3, lean * .25, -hip * .36); add(o, NECK, -lean * .35); add(o, HEAD, -lean * .4 - G[0] * go * .35, 0, this.bank * .4); add(o, PEL, lean * .25, hip, -this.bank);
+    // Run tall: the lean comes from the ankles, not from folding at the waist with the hips left behind.
+    { const w = go * (this.back ? 0 : 1), cut = o[PEL * 3] - lerp(o[PEL * 3], clamp(o[PEL * 3] * .3, -4, 5), w); o[PEL * 3] -= cut; o[THL * 3] += cut; o[THR * 3] += cut; const sum = o[SP1 * 3] + o[SP2 * 3] + o[SP3 * 3], want = lerp(sum, clamp(sum * .5 + 7, 5, 20), w), dl = want - sum; o[SP1 * 3] += dl * .4; o[SP2 * 3] += dl * .35; o[SP3 * 3] += dl * .25; o[HEAD * 3] -= (dl - cut) * .7; }
     // Arms: hanging loose when standing, driving opposite the legs when moving.
     { const al = near ? lean * .6 + 16 : lean * .5 + 1 + sway, S1 = swing(this.s1 ||= [], f, s), S2 = swing(this.s2 ||= [], f + .5, s); if (near) { armL(x, al, 15, 22, 52); armR(x, al + 3, 15, 22, 48); } else { armL(x, al + 2, 11, 12, 15 + this.seed * 8); armR(x, al - 1, 11, 12, 21 - this.seed * 7); } for (const j of [UAL, FAL, HL, UAR, FAR, HR]) for (let c = 0; c < 3; c++) x[j * 3 + c] *= idle; const y = this.yy ||= T(); armL(y, S1[0] + lean * .5, S1[1], S1[2], S1[3]); armR(y, S2[0] + lean * .5, S2[1], S2[2], S2[3]); for (const j of [UAL, FAL, HL, UAR, FAR, HR]) for (let c = 0; c < 3; c++) o[j * 3 + c] = x[j * 3 + c] + y[j * 3 + c] * go; o[6 * 3] = o[6 * 3 + 1] = o[6 * 3 + 2] = o[10 * 3] = o[10 * 3 + 1] = o[10 * 3 + 2] = 0; }
     this.carry(o, p, c, tw * go, run);

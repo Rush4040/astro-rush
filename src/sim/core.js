@@ -2,7 +2,7 @@ import { clamp, hyp, dist, turn, wrap } from './math.js';
 export const DT = 1 / 60, HW = 18, GOAL = 50, BACK = 60, GRAV = 10.7;
 export const ACT = { NONE:0, THROW:1, CATCH:2, JUMP:3, DIVE:4, JUKE:5, SPIN:6, STIFF:7, TRUCK:8, HURDLE:9, LUNGE:10, TACKLED:11, STUMBLE:12, SHED:13, KICK:14, DOWN:15, GETUP:16, SWAT:17, CELE:18, HAND:19, STANCE:20, READY:21, CENTER:22 };
 export const DUR = { 1:.6, 2:.45, 3:.66, 4:.46, 5:.36, 6:.5, 7:.55, 8:.5, 9:.6, 10:.42, 12:.8, 13:.34, 14:.7, 15:.7, 16:1.7, 17:.5, 19:.3 };
-export const BTN = { A:1, B:2, C:4, D:8, Q:16, H:32 };
+export const BTN = { A:1, B:2, C:4, D:8, Q:16, H:32, J:64 };
 export const dirOf = team => team === 0 ? 1 : -1;
 export const possTeam = g => g.car >= 0 ? g.p[g.car].team : g.off;
 export const isDown = p => p.act === ACT.TACKLED || p.act === ACT.DOWN || p.act === ACT.GETUP || p.act === ACT.DIVE;
@@ -34,6 +34,9 @@ export function move(p, mx, mz, sp, dt, faceX, faceZ) {
   if (faceX !== undefined) p.face = turn(p.face, Math.atan2(faceX - p.x, faceZ - p.z), 11 * dt);
   else if (v > .5) p.face = turn(p.face, Math.atan2(p.vx, p.vz), (v > 4 ? 10 : 13) * dt);
 }
+// Kick meter: the arrow swings on its own, then the power bar runs up and down. Shared, so a guest's own screen agrees with the host.
+export const kickSwing = (t, goal) => Math.sin(t * (goal ? 2.1 : 2.5)) * (goal ? .75 : 1);
+export const kickBar = t => { const s = t / .62 % 2; return s < 1 ? s : 2 - s; };
 export const facing = (p, q) => Math.cos(wrap(Math.atan2(q.x - p.x, q.z - p.z) - p.face));
 export function seek(p, x, z, sp = true, arrive = 1.4) {
   const dx = x - p.x, dz = z - p.z, d = hyp(dx, dz);

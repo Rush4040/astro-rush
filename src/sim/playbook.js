@@ -38,10 +38,10 @@ export const OFFENSE = [
   { id:'screen',  name:'RB Screen',     cat:'Quick', form:'gun', screen:true, tip:'Let the rush come, dump it over the top.', r:{1:sit([1,.5],[5.5,1.2]),2:go([0,14],[0,30]),3:go([0,12],[-3,28])}, read:[1,2,3] },
   // Runs: `lane` is where the back aims at the line, `at` is handoff time.
   { id:'dive',    name:'HB Dive',       cat:'Run', form:'single', run:true, lane:.8,  at:.55, tip:'Straight ahead. Reliable short yardage.' },
-  { id:'power',   name:'Power',         cat:'Run', form:'iform',  run:true, lane:-3.4,at:.65, pull:6, tip:'A guard pulls to lead you off tackle.' },
+  { id:'power',   name:'Power',         cat:'Run', form:'iform',  run:true, lane:-4.4,at:.55, pull:6, tip:'A guard pulls to lead you off tackle.' },
   { id:'stretch', name:'Outside Zone',  cat:'Run', form:'single', run:true, lane:6.5, at:.6,  tip:'Press the edge, then cut upfield.' },
   { id:'counter', name:'Counter',       cat:'Run', form:'iform',  run:true, lane:3.8, at:.7,  fake:-1, pull:5, tip:'Step one way, hit the other.' },
-  { id:'draw',    name:'Draw',          cat:'Run', form:'gun',    run:true, lane:-.9, at:1.1, draw:true, tip:'Looks like a pass. Beats the blitz.' },
+  { id:'draw',    name:'Draw',          cat:'Run', form:'gun',    run:true, lane:-.9, at:.95, draw:true, tip:'Looks like a pass. Beats the blitz.' },
   { id:'toss',    name:'Toss Sweep',    cat:'Run', form:'iform',  run:true, lane:9,   at:.45, toss:true, tip:'Get outside with speed.' },
   { id:'qbdraw',  name:'QB Power',      cat:'Run', form:'empty',  run:true, qb:true, lane:1.2, at:.35, tip:'Your quarterback keeps it. Spread the box first.' },
 ];

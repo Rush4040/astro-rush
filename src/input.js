@@ -1,7 +1,7 @@
 import { BTN } from './sim/core.js';
 import { clean, table } from './binds.js';
 // Keyboard, mouse, gamepad and touch all end up as the same few intents.
-const PRESS = { a: BTN.A, b: BTN.B, c: BTN.C, d: BTN.D, q: BTN.Q, h: BTN.H }, HELD = ['up', 'down', 'left', 'right', 'sprint'];
+const PRESS = { a: BTN.A, b: BTN.B, c: BTN.C, d: BTN.D, q: BTN.Q, j: BTN.J }, HELD = ['up', 'down', 'left', 'right', 'sprint'];
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export class Input {
   constructor(cv, h) {
@@ -14,10 +14,10 @@ export class Input {
     cv.addEventListener('pointerdown', e => {
       if (e.pointerType !== 'mouse') { if (this.style !== 'num' && h.canThrow() && !this.chg) { this.device = 'touch'; this.point(e); this.begin({ id: e.pointerId, tp: true }); cv.setPointerCapture?.(e.pointerId); } return; }
       this.device = 'kb'; if (!this.locked) this.point(e); if (this.capture && h.wantLock() && !this.locked) this.lock();
-      if (e.button === 0) { if (h.canThrow()) this.begin({ mouse: true }); else this.press(h.click()); return; }
+      if (e.button === 0) { if (h.canThrow()) this.begin({ mouse: true }); else { const m = h.click(); if (m > 0) this.press(m); else if (!m && this.map.Mouse0 && !h.key({ code: 'Mouse0', repeat: false }, this.map.Mouse0)) this.down(this.map.Mouse0); } return; }
       if (e.button === 2 && h.canThrow()) { if (this.chg?.mouse) this.cancel(); else h.lob(); return; } const act = this.map['Mouse' + e.button]; if (act && !h.key({ code: 'Mouse' + e.button, repeat: false }, act)) this.down(act); e.preventDefault();
     });
-    addEventListener('pointerup', e => { if (e.pointerType === 'mouse') { if (e.button === 0 && this.chg?.mouse) this.end(); else if (e.button) this.up(this.map['Mouse' + e.button]); } else if (this.chg?.id === e.pointerId) { this.point(e); this.end(); } });
+    addEventListener('pointerup', e => { if (e.pointerType === 'mouse') { if (e.button === 0 && this.chg?.mouse) this.end(); else this.up(this.map['Mouse' + e.button]); } else if (this.chg?.id === e.pointerId) { this.point(e); this.end(); } });
     addEventListener('pointercancel', e => { if (this.chg?.id === e.pointerId) this.cancel(); });
     // The pointer is held inside the game while a play is on, so aiming never runs off the window.
     document.addEventListener('pointerlockchange', () => { const on = document.pointerLockElement === cv; if (!on && this.locked && !this.letGo) h.escaped(); this.locked = on; this.letGo = false; if (on) this.wasLocked = true; });
@@ -45,7 +45,7 @@ export class Input {
     const g = [...(navigator.getGamepads?.() || [])].find(g => g && g.connected && g.mapping === 'standard'); if (!g) return null; const B = g.buttons.map(b => b.pressed), was = this.pad.b || [], hit = i => B[i] && !was[i], up = i => !B[i] && was[i]; this.pad.b = B; if (B.some(Boolean) || g.axes.some(a => Math.abs(a) > .4)) this.device = 'pad'; const h = this.h, thr = h.canThrow();
     if (h.padMenu(hit, g)) return { x: 0, y: 0 };
     if (thr) { [[2, 1], [3, 2], [1, 3]].forEach(([b, n]) => { if (hit(b)) this.begin({ n, pad: b }); if (up(b) && this.chg?.pad === b) this.end(); }); if (hit(5)) this.begin({ pad: 5 }); if (up(5) && this.chg?.pad === 5) this.end(); if (hit(12)) h.lob(); if (hit(4)) h.away(); }
-    else { const m = h.offense() ? { 0: BTN.A, 1: BTN.B, 2: BTN.D, 3: BTN.H, 5: BTN.C, 4: BTN.Q } : { 0: BTN.A, 1: BTN.Q, 2: BTN.B, 3: BTN.A, 5: BTN.D, 4: BTN.Q }; for (const i in m) if (hit(+i)) this.press(m[i]); }
+    else { const m = h.running() ? { 0: BTN.J, 1: BTN.B, 2: BTN.D, 3: BTN.A, 5: BTN.C, 4: BTN.Q } : h.offense() ? { 0: BTN.A, 1: BTN.B, 2: BTN.D, 3: BTN.H, 5: BTN.C, 4: BTN.Q } : { 0: BTN.A, 1: BTN.Q, 2: BTN.B, 3: BTN.A, 5: BTN.D, 4: BTN.Q }; for (const i in m) if (hit(+i)) this.press(m[i]); }
     const dead = (x, y) => { const n = Math.hypot(x, y); return n < .18 ? [0, 0] : [x * Math.min(1, (n - .18) / .7) / n, y * Math.min(1, (n - .18) / .7) / n]; }, [x, y] = dead(g.axes[0], g.axes[1]), [rx, ry] = dead(g.axes[2] || 0, g.axes[3] || 0); return { x, y, rx, ry, sp: B[7] || B[6] };
   }
   // heading: +1/-1, the way "up" points on the field; yaw: how far the player has turned the camera

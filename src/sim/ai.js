@@ -26,7 +26,7 @@ export function runLane(g, p) {
       }
       for (const m of g.p) if (m.team === p.team && m !== p && hyp(x - m.x, z - m.z) < .95) s -= .9;
     }
-    if (bias !== undefined && (p.z - g.los) * d < .6) s -= Math.abs(x0(p, sx, sz, g, d) - bias) * .55;
+    if (bias !== undefined && (p.z - g.los) * d < .6) s -= Math.abs(x0(p, sx, sz, g, d) - bias) * (Math.abs(bias - g.bx) < 5 ? 1 : .6);
     s += (sx * p.vx + sz * p.vz) * .16;
     if (s > best) { best = s; bx = sx; bz = sz; }
   }
@@ -73,7 +73,7 @@ function quarterback(g, p, human) {
     if ((g.los - p.z) * d < 1 || rnd(g) < .004) { /* commit */ }
     const r = runLane(g, p); if ((g.los - p.z) * d > 1.2 && rnd(g) < .06) { const o = best(g, p, play); if (o && o.m > .15) return throwTo(o, m); } return r;
   }
-  const free1 = near && nd < 6.5 && (near.z - g.los) * d < .8, min = free1 ? .7 : play.pa ? 1.45 : play.screen ? 1.0 : .95;
+  const free1 = near && nd < 6.5 && (near.z - g.los) * d < .8, min = (free1 ? .7 : play.pa ? 1.45 : play.screen ? 1.0 : .95) + (g.ctl.length ? .3 : 0);
   if (L.t > min && p.think <= 0) {
     p.think = .1 + .06 * k.read; const o = best(g, p, play, free1 ? .7 : 0); if (!o) { if (nd < 2 && L.t > 1.3 && rnd(g) < .3) p.scram = true; return m; }
     const hot = free1, late = smooth(1.3, 3.1, L.t), need = .26 - late * .5 - (pressure ? .16 : 0) - (hot ? .2 : 0) + gauss(g) * .1 * k.read;
@@ -147,16 +147,16 @@ function pursue(g, p, c) {
 /* ---------- coverage ---------- */
 // Zones hand off early, then every receiver gets a man of his own who stays with him until the play is over.
 function matchUp(g) {
-  g.live.matched = true; const o = g.off * 7, D = [], R = [1, 2, 3].filter(s => !(g.p[o + s].rt === null)); const taken = new Set();
+  const o = g.off * 7, D = [], R = [1, 2, 3].filter(s => !(g.p[o + s].rt === null)); const taken = new Set();
   for (let s = 0; s < 4; s++) { const p = g.p[(1 - g.off) * 7 + s], t = p.as?.t; if (t === 'man') taken.add(p.as.m); else if ((t === 'zone' || t === 'deep' || t === 'box') && !isDown(p)) D.push(p); }
-  const need = R.filter(m => !taken.has(m)); let best = null, cost = 1e9; const go = (i, used, c, a) => { if (c >= cost) return; if (i === need.length || used.length === D.length) { cost = c; best = a; return; } const r = g.p[o + need[i]]; for (const p of D) if (!used.includes(p)) { const e = hyp(r.x + r.vx * .4 - p.x, r.z + r.vz * .4 - p.z); go(i + 1, [...used, p], c + e * e, [...a, [p, need[i]]]); } };
+  const need = R.filter(m => !taken.has(m)); g.live.matchT = g.live.t + .35; let best = null, cost = 1e9; const go = (i, used, c, a) => { if (c >= cost) return; if (i === need.length || used.length === D.length) { c += 200 * (need.length - used.length); if (c >= cost) return; cost = c; best = a; return; } const r = g.p[o + need[i]]; for (const p of D) if (!used.includes(p)) { const e = hyp(r.x + r.vx * .4 - p.x, r.z + r.vz * .4 - p.z); if (e < 9) go(i + 1, [...used, p], c + e * e, [...a, [p, need[i]]]); } go(i + 1, used, c, a); };
   go(0, [], 0, []); for (const [p, m] of best || []) p.as = { t: 'man', m, match: true };
 }
 const MATCH = .55;
 function cover(g, p) {
   const o = 1 - p.team, d = dirOf(o), a = p.as || { t:'zone', x:0, z:8, r:8 }, k = g.cpu(p.team), T = g.live.t, qb = g.p[o * 7];
   const wx = x => clamp(g.bx + x * d, -16, 16), fake = g.live.fake && T > .35 && T < 1.15 + (p.r.cov < 80 ? .25 : 0);
-  if (T > MATCH && !g.live.matched && !fake) { matchUp(g); return cover(g, p); }
+  if (T > (g.live.matchT ?? MATCH) && !fake) { matchUp(g); return cover(g, p); }
   if (fake && p.slot < 2 && a.t !== 'man' && a.t !== 'blitz' && a.t !== 'deep') return seek(p, p.x + (g.bx - p.x) * .2, g.los + 3 * d, false);
   if (a.t === 'blitz') { if (T < (g.isHuman(1 - p.team) ? .85 : .22)) return seek(p, p.x, p.z, false); const past = (p.z - g.los) * d < .6; const x = past ? qb.x + qb.vx * .25 : wx(a.gap), z = past ? qb.z + qb.vz * .25 : g.los - .5 * d; const m = seek(p, x, z, true, 0); if (dist(p, qb) < 1.55) m.btn = BTN.B; return m; }
   if (a.t === 'spy') { const m = seek(p, qb.x * .9 + g.bx * .1, g.los + 4 * d, false); m.fx = qb.x; m.fz = qb.z; return m; }
@@ -198,6 +198,7 @@ export function think(g, p, human) {
     if (L.kind === 'kick' && !human && p.z * d < -52.5 && L.caughtIn) return { ...still, cmd: { t:'kneel' } };
     const m = runLane(g, p); if (!human) m.btn = carrierBtn(g, p); return m;
   }
+  if (L.kind === 'kick' && (L.type === 'fg' || L.type === 'xp')) return still; // the line holds while the kick is up
   if (b.m === 'loose') { const T = clamp(dist(p, b) / 9, 0, 1); return seek(p, b.x + b.vx * T * .7, b.z + b.vz * T * .7, true, 0); }
   if (b.m === 'air') return airborne(g, p, b);
   const poss = possTeam(g);
@@ -220,7 +221,7 @@ export function think(g, p, human) {
   if (!c) return still;
   const committed = L.ran || L.caught || L.turnover || c.slot !== 0 || (c.z - g.los) * dirOf(c.team) > -.3;
   if (committed) {
-    if (p.react === undefined || p.react > 5) p.react = (p.slot >= 4 ? .1 : p.as?.t === 'box' ? .12 : .34) + g.cpu(p.team).react * (p.slot >= 4 ? .3 : .75);
+    if (p.react === undefined || p.react > 5) p.react = (p.slot >= 4 ? .1 : p.as?.t === 'box' ? .12 : g.play && byId[g.play]?.run && !L.scramble ? .46 : .34) + g.cpu(p.team).react * (p.slot >= 4 ? .3 : .75);
     p.react -= DT; if (p.react <= 0 || dist(p, c) < 3) return pursue(g, p, c);
   }
   if (p.slot >= 4) {
