@@ -13,7 +13,7 @@ import { clamp, hyp } from './sim/math.js';
 import { $, boxScore, books, card, clockStr, club, el, esc, ord, seg, show, slider, slotColor, teamVars, toast } from './ui.js';
 
 /* ================= saved settings ================= */
-const S = { name: '', view: 'standard', dview: 'behind', quality: 'auto', master: .8, crowd: .7, fx: .9, reduced: matchMedia('(prefers-reduced-motion: reduce)').matches, art: true, replays: true, fps: false, pass: 'hold', aimSens: 1, lookSens: 1, padSens: 1, lock: true, binds: null, home: 0, away: 1, diff: 1, qlen: 180 };
+const S = { name: '', view: 'standard', dview: 'behind', quality: 'auto', master: .8, crowd: .7, fx: .9, reduced: matchMedia('(prefers-reduced-motion: reduce)').matches, art: true, replays: true, cuts: true, fps: false, pass: 'hold', aimSens: 1, lookSens: 1, padSens: 1, lock: true, binds: null, home: 0, away: 1, diff: 1, qlen: 180 };
 try { Object.assign(S, JSON.parse(localStorage.getItem('astrorush2') || '{}')); } catch { /* private window */ }
 const save = () => { try { localStorage.setItem('astrorush2', JSON.stringify(S)); } catch { /* private window */ } };
 const touch = matchMedia('(pointer: coarse)').matches || new URLSearchParams(location.search).has('touch'); document.body.classList.toggle('is-touch', touch);
@@ -23,7 +23,7 @@ const world = new World($('#view'), { small: touch }), sound = new Sound({ maste
 let dressed = '', match = null, demo = null, net = null, role = '', lobby = null, paused = false, screen = 'menu', me = null, stickNow = { mx: 0, mz: 0 }, lobNext = false, callUI = null, lastSerial = -1, keymap = {}, meter = null, aimPt = null, shot = null, pads = null, listen = null;
 const M = () => match || demo, V = () => M().view;
 const seedNow = () => crypto.getRandomValues(new Uint32Array(1))[0] | 0;
-const applyDir = () => { world.dir.view = match ? S.view : 'broadcast'; world.dir.dview = S.dview; };
+const applyDir = () => { world.dir.view = match ? S.view : 'broadcast'; world.dir.dview = S.dview; world.dir.cuts = !!match && S.cuts; };
 
 /* ================= input meaning ================= */
 const canThrow = () => { if (!match || paused || match.replaying) return false; const v = V(), p = me; return !!p && v.phase === 'live' && v.car === p.id && p.slot === 0 && p.team === v.off && v.live.kind === 'scrim' && !v.live.thrown && !v.live.ran && !v.live.turnover && !v.live.caught && !byId[v.play]?.run && p.act !== ACT.THROW && p.eng < 0 && (p.z - v.los) * dirOf(p.team) < -.2; };
@@ -98,7 +98,7 @@ function settings(ret, tab = 'Controls') {
       seg('Throwing', [['hold', 'Click and hold'], ['sling', 'Slingshot'], ['num', 'Receiver buttons']], S.pass, set('pass', () => { applyInput(); say(); })), seg('Keep the mouse in the game', [[true, 'On'], [false, 'Off']], S.lock, io('lock')),
       slider('Aiming sensitivity', S.aimSens, io('aimSens'), { min: .2, max: 3, step: .05, fmt: pct }), slider('Camera sensitivity', S.lookSens, io('lookSens'), { min: .2, max: 3, step: .05, fmt: pct }), slider('Controller stick sensitivity', S.padSens, io('padSens'), { min: .2, max: 3, step: .05, fmt: pct })), note, 
       el('div.cols', {}, ACTIONS.map(([g, L]) => el('div.binds', {}, el('h3', {}, g), L.map(([a, n]) => [el('span', {}, n), [0, 1].map(i => key(a, i, n))])))), el('div.acts', {}, el('button.btn', { click: () => { S.binds = defaults(); save(); applyInput(); draw(); toast('Keys are back to the originals'); } }, 'Reset keys'))]; },
-    Camera: () => el('div.opts', {}, seg('Camera', Object.entries(VNAME), S.view, set('view', () => applyDir())), seg('On defence, stand behind', [['behind', 'My defence'], ['offense', 'Their offence']], S.dview, set('dview', () => applyDir())), slider('Camera sensitivity', S.lookSens, io('lookSens'), { min: .2, max: 3, step: .05, fmt: pct }), seg('Camera shake', [[false, 'On'], [true, 'Off']], S.reduced, set('reduced')), seg('Replays', [[true, 'On'], [false, 'Off']], S.replays, set('replays', v => { if (match) match.replays = v; }))),
+    Camera: () => el('div.opts', {}, seg('Camera', Object.entries(VNAME), S.view, set('view', () => applyDir())), seg('On defence, stand behind', [['behind', 'My defence'], ['offense', 'Their offence']], S.dview, set('dview', () => applyDir())), slider('Camera sensitivity', S.lookSens, io('lookSens'), { min: .2, max: 3, step: .05, fmt: pct }), seg('Camera shake', [[false, 'On'], [true, 'Off']], S.reduced, set('reduced')), seg('Close-ups between plays', [[true, 'On'], [false, 'Off']], S.cuts, set('cuts', () => applyDir())), seg('Replays', [[true, 'On'], [false, 'Off']], S.replays, set('replays', v => { if (match) match.replays = v; }))),
     Graphics: () => el('div.opts', {}, seg('Quality', [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']], S.quality, set('quality', v => world.quality(v))), seg('Routes on the field', [[true, 'Show'], [false, 'Hide']], S.art, set('art')), seg('Frame rate counter', [[true, 'Show'], [false, 'Hide']], S.fps, set('fps'))),
     Sound: () => el('div.opts', {}, slider('Overall volume', S.master, set('master', v => sound.levels({ master: v }))), slider('Crowd', S.crowd, set('crowd', v => sound.levels({ crowd: v }))), slider('Hits and whistles', S.fx, set('fx', v => sound.levels({ fx: v })))),
   };
