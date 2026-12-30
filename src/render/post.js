@@ -27,6 +27,7 @@ export class Post {
   }
   size(w, h) { this.w = w; this.h = h; this.main.setSize(w, h); this.half.setSize(w >> 1, h >> 1); this.q.forEach(t => t.setSize(w >> 2, h >> 2)); this.e.forEach(t => t.setSize(w >> 4, h >> 4)); this.mOut.uniforms.hp.value.set(2 / w, 2 / h); }
   samples(n) { if (this.main.samples !== n) { this.main.samples = n; this.main.dispose(); } }
+  warm() { return [this.mAO, this.mDown, this.mBack, this.mBlurA, this.mBlur, this.mOut].map(m => { this.mesh.material = m; this.r.setRenderTarget(m === this.mOut ? null : this.main); return this.r.compileAsync?.(this.sc, this.cam); }); }
   draw(m, to) { this.mesh.material = m; this.r.setRenderTarget(to); this.r.render(this.sc, this.cam); }
   blur(from, tmp, to, k, cut = 0) { const u = this.mBlur.uniforms; u.t.value = from.texture; u.cut.value = cut; u.px.value.set(k / tmp.width, 0); this.draw(this.mBlur, tmp); u.t.value = tmp.texture; u.cut.value = 0; u.px.value.set(0, k / tmp.height); this.draw(this.mBlur, to); }
   render(scene, cam, time) {

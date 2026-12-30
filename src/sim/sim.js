@@ -57,7 +57,7 @@ export class Game {
     const A = byId[this.def].a, zoned = byId[this.def].cat === 'Zone';
     for (let s = 0; s < 7; s++) {
       const p = this.p[o * 7 + s]; p.r = p.R.d; p.rt = null; p.lane = p.lane0 = undefined; let x, z;
-      if (s >= 4) { x = this.bx + [0, -2.3, 2.3][s - 4] * d; z = .95; p.as = { t: 'rush' }; }
+      if (s >= 4) { x = this.bx + [0, -2.3, 2.3][s - 4] * d; z = 1.15; p.as = { t: 'rush' }; }
       else {
         const a = p.as = { ...A[s] };
         if (a.t === 'man') { const r = this.p[this.off * 7 + a.m]; const back = (this.los - r.hz) * d > 3; x = back ? this.bx + (r.hx - this.bx) * .5 : r.hx + (r.hx > this.bx ? -.6 : .6); z = back ? 4.5 : a.press ? 1.6 : s < 2 ? 5.5 : 5; }
