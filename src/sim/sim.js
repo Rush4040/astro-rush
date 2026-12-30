@@ -2,7 +2,7 @@ import { clamp, dist, gauss, hyp, lerp, rnd, turn, wrap } from './math.js';
 import { charge, quality, reachable, scatter, slingRange } from './qb.js';
 import { ACT, BACK, BTN, DT, DUR, GOAL, GRAV, HW, PASS, accelOf, dirOf, facing, flightTime, free, isDown, kickBar, kickSwing, leadPoint, move, possTeam, seek, setAct, topSpeed } from './core.js';
 import { FORMATIONS, LINE, OFFENSE, byId } from './playbook.js';
-import { DIFF, callDefense, callOffense, think } from './ai.js';
+import { DIFF, callDefense, callOffense, leadOn, think } from './ai.js';
 import { TEAMS, buildRoster } from './teams.js';
 export { ACT, BTN, DT, dirOf } from './core.js';
 
@@ -49,6 +49,7 @@ export class Game {
       const p = this.p[this.off * 7 + s]; p.r = p.R.o; const [x, z] = s < 4 ? F.p[s] : LINE[s - 4]; p.hx = s < 4 ? wx(x * f) : wx(x); p.hz = this.los + z * d; p.rt = null; p.as = null; p.lane = undefined; p.lane0 = undefined;
       const r = play.r?.[s]; if (r && !r.block) p.rt = { p: r.p.map(([a, b]) => [clamp(p.hx + a * f * d, -17.2, 17.2), clamp(p.hz + b * d, -58.5, 58.5)]), i: 0, end: r.end, s: [p.hx, p.hz], d };
     }
+    this.lead = play.lead ? f > 0 ? play.lead : 11 - play.lead : -1; /* the guard who goes for the linebacker: always the one from the far side of the hole */
     this.lane = play.run ? clamp(this.bx + play.lane * f * d, -15, 15) : undefined;
     if (play.run) this.p[this.off * 7 + (play.qb ? 0 : 1)].lane = this.lane, this.p[this.off * 7 + 5].lane = this.p[this.off * 7 + 6].lane = this.lane;
     const o = 1 - this.off, sorted = [1, 2, 3].map(s => this.p[this.off * 7 + s]).sort((a, b) => (a.hx - b.hx) * d);
@@ -306,7 +307,7 @@ export class Game {
       if (b.team !== T || b.id === this.car) { if (b.team === T && b.eng >= 0) this.unlink(b); continue; }
       if (b.eng < 0) {
         if (b.want < 0 || !free(b) || b.act || b.cd > 0) continue; let q = null, m = called && b.slot >= 4 && L.t < 1.1 ? 1.6 : 1.25;
-        for (const e of this.p) if (e.team !== T && e.eng < 0 && !isDown(e) && e.act !== ACT.LUNGE && e.imm <= 0) { const r = dist(b, e); if (r < m && facing(b, e) > 0 && facing(e, b) > -.55) { m = r; q = e; } }
+        for (const e of this.p) if (e.team !== T && e.eng < 0 && !isDown(e) && e.act !== ACT.LUNGE && e.imm <= 0 && !(called && b.slot === this.lead && L.t < 1.8 && e.slot !== 1 && leadOn(this))) { const r = dist(b, e); if (r < m && facing(b, e) > 0 && facing(e, b) > -.55) { m = r; q = e; } }
         if (!q || this.ball.m === 'loose') continue; b.eng = q.id; q.eng = b.id; b.engT = q.engT = 0; q.wx = q.wz = 0; setAct(b, 0); setAct(q, 0); this.emit('pads', {}); continue;
       }
       const q = this.p[b.eng]; b.engT += dt; q.engT += dt; const gap = dist(b, q); if (gap > 1.9 || isDown(q) || isDown(b) || this.ball.m === 'loose') { this.unlink(b); continue; }
@@ -318,7 +319,7 @@ export class Game {
       q.vx += (vx - q.vx) * e; q.vz += (vz - q.vz) * e; q.x += q.vx * dt; q.z += q.vz * dt;
       const tx = q.x + wx * .92, tz = q.z + wz * .92, s = Math.min(1, dt * 3.4); let gx = lerp(b.x, tx, s) - q.x, gz = lerp(b.z, tz, s) - q.z; const g = hyp(gx, gz) || 1; const ox = b.x, oz = b.z; b.x = q.x + gx / g * .92; b.z = q.z + gz / g * .92; b.vx = (b.x - ox) / dt * .5 + q.vx * .5; b.vz = (b.z - oz) / dt * .5 + q.vz * .5;
       b.face = turn(b.face, Math.atan2(q.x - b.x, q.z - b.z), 12 * dt); q.face = turn(q.face, Math.atan2(b.x - q.x, b.z - q.z), 12 * dt);
-      const cpu = this.cpu(q.team), hz = (called ? (b.engT < (byId[this.play].draw ? .9 : .6) ? .03 : .15 + b.engT * .27) : run ? .28 + b.engT * .3 : L.t < (this.isHuman(b.team) ? 2.4 : .8) ? .015 : (.055 + .085 * b.engT) * (this.isHuman(b.team) ? .56 : 1)) * clamp(1 + k * 2.4, .4, 2) * cpu.shed; if (rnd(this) < hz * dt) { this.shed(b, q); continue; }
+      const cpu = this.cpu(q.team), hz = (called && b.slot === this.lead && q.slot === 1 ? 1.2 + b.engT * 4.5 : called ? (b.engT < (byId[this.play].draw ? .9 : .6) ? .03 : .15 + b.engT * .27) * (this.lead >= 0 ? byId[this.play].pull ? 3.4 : 2.1 : 1) : run ? .28 + b.engT * .3 : L.t < (this.isHuman(b.team) ? 2.4 : .8) ? .015 : (.055 + .085 * b.engT) * (this.isHuman(b.team) ? .56 : 1)) * clamp(1 + k * 2.4, .4, 2) * cpu.shed; if (rnd(this) < hz * dt) { this.shed(b, q); continue; }
       if (c && dist(q, c) < 1.05 && q.tcd <= 0 && c.act !== ACT.HURDLE) { q.tcd = .8; if (rnd(this) < (called ? .18 : .3)) { this.unlink(b); this.contact(q, c, .22); if (this.phase !== 'live') return; } }
     }
   }

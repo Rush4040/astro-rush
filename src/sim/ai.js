@@ -101,15 +101,18 @@ function best(g, p, play, hot = 0) {
 }
 
 /* ---------- blocking ---------- */
+// The lead blocker has one job until it is done: the linebacker.
+export const leadOn = g => { const q = g.p[(1 - g.off) * 7 + 1], b = g.p[g.off * 7 + g.lead]; return g.lead >= 0 && g.live.kind === 'scrim' && !g.live.turnover && !isDown(q) && !isDown(b) && (q.eng < 0 || q.eng === b.id) && (g.car < 0 || (q.z - g.p[g.car].z) * dirOf(g.off) > -1); };
 function blockMove(g, p, aim) {
   // Stand between the assigned man and whoever has the ball.
   const c = g.car >= 0 ? g.p[g.car] : null, d = dirOf(p.team); let t = p.bt >= 0 ? g.p[p.bt] : null;
-  const taken = q => g.p.some(m => m.team === p.team && m !== p && m.bt === q.id);
-  if (t && (isDown(t) || t.eng >= 0 && t.eng !== p.id || dist(p, t) > 9)) t = null;
+  const mine = q => q.slot === 1 && g.lead >= 0 && leadOn(g), taken = q => p.slot !== g.lead && mine(q) || g.p.some(m => m.team === p.team && m !== p && m.bt === q.id);
+  if (t && (isDown(t) || t.eng >= 0 && t.eng !== p.id || dist(p, t) > 9)) t = null; if (p.slot === g.lead && leadOn(g)) { t = g.p[(1 - g.off) * 7 + 1]; p.bt = t.id; } else if (t && t.slot === 1 && p.slot !== g.lead && t.eng !== p.id && leadOn(g)) t = null;
   if (!t) {
     let m = 1e9; p.bt = -1;
     for (const q of g.p) {
       if (q.team === p.team || isDown(q) || q.eng >= 0 || taken(q)) continue;
+      if (p.slot === 2 && q.slot >= 4 && g.lead >= 0 && byId[g.play].pull && g.live.t < 1.6) continue; // power: the wing takes the man outside, the guard has the end
       if (aim === 'pass' && p.slot < 4 && (q.slot >= 4 ? g.live.t < .7 : (q.z - g.los) * d > 3.6)) continue; // backs help with whoever the line leaves
       const cd = c ? dist(q, c) : 0, ahead = c ? (q.z - c.z) * d : 1; if (aim === 'run' && ahead < -1.5) continue;
       const s = dist(p, q) + cd * .45 + (aim === 'pass' && (q.z - g.los) * d > 3.5 ? 6 : 0) + (p.lane0 !== undefined ? Math.abs(q.x - p.lane0) * .5 : 0);
@@ -207,7 +210,7 @@ export function think(g, p, human) {
     const pl = byId[g.play], handed = L.ran;
     if (pl.run) {
       if (p.slot === 1 && !handed && !pl.qb) { const w = p.lane ?? 0; if (pl.fake && L.t < .4) return seek(p, p.x + pl.fake * g.flip * d, p.z + 1.4 * d, true, 0); const h = pl.toss ? [g.bx + w * .55 - g.bx * .55, g.los - 5.5 * d] : pl.draw ? [g.p[g.off * 7].x + .7, g.p[g.off * 7].z + .2 * d] : [g.p[g.off * 7].x + Math.sign(w - g.bx || 1) * .7, g.p[g.off * 7].z - .2 * d]; return seek(p, h[0], h[1], !pl.draw, .5); }
-      if (pl.pull === p.slot && L.t < 1.05) { p.lane0 = p.lane; return seek(p, (g.lane ?? g.bx), g.los + (L.t < .55 ? -1.8 : 1.4) * d, true, 0); }
+      if ((pl.lead && pl.pull ? g.lead : pl.pull) === p.slot && L.t < 1.05) { p.lane0 = p.lane; return seek(p, (g.lane ?? g.bx), g.los + (L.t < .55 ? -1.8 : 1.4) * d, true, 0); }
       if (p.slot < 4 && L.t < .5 && !handed && !(p.slot === 2 && pl.form === 'iform')) return routeMove({ ...p, rt: { p: [[p.hx, g.los + 5 * d]], i: 0, end:'go', s:[p.x, p.z], d } });
       return blockMove(g, p, 'run');
     }
@@ -221,7 +224,7 @@ export function think(g, p, human) {
   if (!c) return still;
   const committed = L.ran || L.caught || L.turnover || c.slot !== 0 || (c.z - g.los) * dirOf(c.team) > -.3;
   if (committed) {
-    if (p.react === undefined || p.react > 5) p.react = (p.slot >= 4 ? .1 : p.as?.t === 'box' ? .28 : g.play && byId[g.play]?.run && !L.scramble ? (byId[g.play].draw ? .46 : (p.z - g.los) * dirOf(1 - p.team) > 7 ? .12 : (p.slot > 1 ? .21 : .43) - Math.max(0, byId[g.play].at - .55) * 2) : .34) + g.cpu(p.team).react * (p.slot >= 4 ? .3 : .75);
+    if (p.react === undefined || p.react > 5) p.react = (p.slot >= 4 ? .1 : p.as?.t === 'box' ? .28 : g.play && byId[g.play]?.run && !L.scramble ? (g.lead >= 0 && p.slot !== 1 ? .06 : byId[g.play].draw ? .46 : (p.z - g.los) * dirOf(1 - p.team) > 7 ? .12 : (p.slot > 1 ? .21 : .43) - Math.max(0, byId[g.play].at - .55) * 2) : .34) + g.cpu(p.team).react * (p.slot >= 4 ? .3 : .75);
     p.react -= DT; if (p.react <= 0 || dist(p, c) < 3) return pursue(g, p, c);
   }
   if (p.slot >= 4) {
