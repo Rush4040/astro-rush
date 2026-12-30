@@ -29,7 +29,12 @@ function kitMaterial(base, u, still) {
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float kit; attribute vec3 fg, ref, bulk; uniform vec2 uGrip; uniform float uBulk; flat varying float vKit; varying vec3 vBind; varying float vBack;').replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
       float curl = 0.; if (fg.x > 0.) { curl = min(fg.x / .034, 3.5) * (fg.z > 0. ? uGrip.x : uGrip.y); float cs = cos(curl), sn = sin(curl) * -fg.z; objectNormal.xy = vec2(cs * objectNormal.x + sn * -objectNormal.y, cs * objectNormal.y + sn * objectNormal.x); }`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-      transformed += bulk * uBulk; vKit = kit; vBind = ref; vBack = normal.z; if (curl > .01) { float R = fg.x / curl, q = R - fg.y; transformed.y = .856 - q * sin(curl); transformed.x = fg.z * (.352 - (R - q * cos(curl))); }`);
+      transformed += bulk * uBulk; vKit = kit; vBind = ref; vBack = normal.z; if (curl > .01) { float R = fg.x / curl, q = R - fg.y; transformed.y = .856 - q * sin(curl); transformed.x = fg.z * (.352 - (R - q * cos(curl))); } vec3 rest0 = transformed;`)
+      // A raised arm must not shrink the shoulder: keep every point of the joint as far from the joint as it is at rest.
+      .replace('#include <skinning_vertex>', `#include <skinning_vertex>
+#ifdef USE_SKINNING
+      if ((kit > .5 && kit < 1.5 || kit > 4.5 && kit < 5.5) && ref.y > 1.33 && abs(ref.x) > .08) { float sd = ref.x > 0. ? 1. : -1., bi = ref.x > 0. ? 8. : 12., w = dot(skinWeight, vec4(equal(skinIndex, vec4(bi)))), k = .62 * clamp(4. * w * (1. - w), 0., 1.) * smoothstep(1.33, 1.43, ref.y); if (k > .02) { vec3 J = vec3(sd * .205, 1.515, .02), Js = (bindMatrixInverse * (getBoneMatrix(bi) * (bindMatrix * vec4(J, 1.)))).xyz, off = transformed - Js; float l = length(off), want = length(rest0 - J); transformed = Js + off * mix(1., clamp(want / max(l, .001), 1., 1.8), k); } }
+#endif`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
       flat varying float vKit; varying vec3 vBind; varying float vBack; uniform vec3 cMain, cAlt, cTrim, cSkin, cHelm; uniform vec4 uGear; uniform sampler2D tNum; uniform float uDim; float hz(vec3 p){ return fract(sin(dot(p, vec3(127.1,311.7,74.7))) * 43758.5453); } float ns(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(mix(hz(i),hz(i+vec3(1,0,0)),f.x),mix(hz(i+vec3(0,1,0)),hz(i+vec3(1,1,0)),f.x),f.y),mix(mix(hz(i+vec3(0,0,1)),hz(i+vec3(1,0,1)),f.x),mix(hz(i+vec3(0,1,1)),hz(i+vec3(1,1,1)),f.x),f.y),f.z); }
       float cloth(vec3 p, int k){ float o = 0.; if (k == 1) { float low = smoothstep(1.36, 1.08, p.y), ax = sqrt(p.x * p.x + .0016); float f = ns(vec3(p.x * 11. + p.y * 3., p.y * 15., p.z * 9.)); float g = ns(vec3(p.x * 14. - p.y * 6., p.y * 12. + p.x * 5., p.z * 14.)); o = (f * .009 + g * .003) * (.25 + low); } else if (k == 3) o = ns(vec3(p.x * 16., p.y * 24. + p.z * 7., p.z * 16.)) * .0018; return o; }
@@ -53,7 +58,7 @@ function kitMaterial(base, u, still) {
 }\n if (kk == 1 || kk == 3) { float h = cloth(vBind, kk); vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), r1 = cross(sy, normal), r2 = cross(normal, sx); float dt = dot(sx, r1); vec3 gr = sign(dt) * (dFdx(h) * r1 + dFdy(h) * r2); normal = normalize(abs(dt) * normal - gr * 1.6); }`)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n { float rim = pow(1. - clamp(dot(normal, normalize(vViewPosition)), 0., 1.), 3.); totalEmissiveRadiance += diffuseColor.rgb * rim * .35 * clamp(normal.y * .5 + .6, 0., 1.); }'); };
   if (still) { const f = m.onBeforeCompile; m.onBeforeCompile = s => { f(s); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 posed, posedN;').replace('#include <defaultnormal_vertex>', 'objectNormal = posedN;\n#include <defaultnormal_vertex>').replace('#include <project_vertex>', 'transformed = posed;\n#include <project_vertex>'); }; }
-  m.customProgramCacheKey = () => 'kit7' + (still ? 's' : ''); return m;
+  m.customProgramCacheKey = () => 'kit9' + (still ? 's' : ''); return m;
 }
 
 export class Athlete {

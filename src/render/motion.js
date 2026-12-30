@@ -53,7 +53,7 @@ export class Motion {
     let want = 0, hi = 0, side = 0; const B = c.ball; if (B && B.live && !c.has && (p.act === ACT.NONE || p.act === ACT.JUMP) && B.eta < .42 && B.d < 5) { want = smooth(.42, .12, B.eta) * smooth(5, 2.5, B.d); hi = clamp((B.y - p.y - 1.25) / 1, -.7, 1); side = clamp(wrap(Math.atan2(B.x - p.x, B.z - p.z) - p.face), -1.5, 1.5) / D; }
     this.reach += (want - this.reach) * (1 - Math.exp(-dt * 16)); if (want) { this.rh = hi; this.rs = side; } if (this.reach > .02) { const r = tmp; r.set(o); this.hands(r, this.rh || 0, this.rs || 0); mix(o, r, this.reach, UP0, UP1); }
     // The shoulder blade lifts and swings with a raised arm.
-    for (const [c, u, s] of [[6, UAL, 1], [10, UAR, -1]]) { const h = clamp(-o[u * 3] - 55, 0, 110), out = clamp(s * o[u * 3 + 2] - 20, 0, 80); set(o, c, -h * .06, -s * h * .10, s * (h * .34 + out * .35)); o[u * 3 + 2] -= s * out * .35; }
+    for (const [c, u, s] of [[6, UAL, 1], [10, UAR, -1]]) { const h = clamp(-o[u * 3] - 55, 0, 110), out = clamp(s * o[u * 3 + 2] - 20, 0, 80); set(o, c, -h * .36, -s * h * .10, s * (h * .30 + out * .35)); o[u * 3] += h * .30; o[u * 3 + 2] -= s * out * .35; }
     // settle
     if (p.act !== this.act) { this.act = p.act; this.blend = 0; } this.blend = Math.min(1, this.blend + dt * 5); const rate = 16 + 30 * this.blend + 160 * smooth(.6, 1, this.blend), w = this.first ? 1 : 1 - Math.exp(-dt * rate); this.first = false; const cur = this.cur; for (let i = 0; i < POSE; i++) cur[i] += (o[i] - cur[i]) * w;
     // plant the lower foot on the turf
