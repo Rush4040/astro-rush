@@ -1,7 +1,7 @@
 // Turns the raw body model into a football player, once, at load: works out what every piece is, throws away the loose trim,
 // and sculpts real mass onto the arms, legs, neck, chest and shoulder pads. A second, heavier shape is stored alongside for linemen.
 import * as T from 'three';
-export const KIT = { JERSEY: 1, SHELL: 2, PANTS: 3, TRIM: 4, SKIN: 5, SOCK: 6, SHOE: 7, GLOVE: 8, MASK: 9, RUBBER: 10, VISOR: 11, SOLE: 12 };
+export const KIT = { JERSEY: 1, SHELL: 2, PANTS: 3, TRIM: 4, SKIN: 5, SOCK: 6, SHOE: 7, GLOVE: 8, MASK: 9, RUBBER: 10, VISOR: 11, SOLE: 12, STRAP: 13, CAGE: 14, INSIDE: 15 };
 const K = KIT, sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); }, mixn = (a, b, t) => a + (b - a) * t;
 // Smooth curve through [position, value] points.
 const curve = pts => x => { if (x <= pts[0][0]) return pts[0][1]; for (let i = 1; i < pts.length; i++) if (x < pts[i][0]) return mixn(pts[i - 1][1], pts[i][1], sm(pts[i - 1][0], pts[i][0], x)); return pts[pts.length - 1][1]; };
@@ -15,10 +15,10 @@ function islands(g) {
 // What a loose piece is, from where it sits and how big it is. null = not wanted.
 function name(e, jersey) {
   const [x0, y0, z0] = e.lo, [x1, y1, z1] = e.hi, h = y1 - y0, mid = Math.abs(x0 + x1) / 2; if (jersey) return K.JERSEY;
-  if (e.n > 3000) return K.SKIN; if (e.n > 1800) return K.GLOVE; if (e.n > 1300) return y0 > 1.5 ? K.SHELL : K.PANTS;
+  if (e.n > 3000) return K.SKIN; if (e.n > 1800) return K.GLOVE; if (e.n > 1300) return y0 > 1.5 ? null : K.PANTS;
   if (y1 < .15) return e.n > 500 ? K.SHOE : e.n > 150 && h < .02 ? K.SOLE : e.n === 40 ? K.SOLE : e.n === 35 ? K.SHOE : null;
   if (y0 > .05 && y1 < .52 && h > .3) return K.SOCK;
-  if (y0 > 1.55) { if (e.n > 60 && e.n < 75 && z0 > .05 && y0 > 1.77 && x1 - x0 > .2) return K.VISOR; if (z1 < .185 && z0 < 0 && x1 - x0 < .06) return null; if (x1 - x0 < .03 && z1 < .13 || y0 > 1.88) return K.RUBBER; if (e.n === 188) return K.TRIM; return K.MASK; }
+  if (y0 > 1.55) return null; // the raw helmet and collar were torn and faceted: helmet.js builds new ones
   return null; // hems, piping, pad outlines and lettering: all repainted in the shader instead
 }
 // Radial size along each limb: [distance down the bone, how much wider side to side, how much deeper front to back].
@@ -57,12 +57,14 @@ export function build(meshes, rest) {
   const p = new T.Vector3(), r = new T.Vector3(), acc = new T.Vector3(), X = new T.Vector3(), Z = new T.Vector3();
   // Move one point for a given heaviness (0 = a receiver, 1 = a lineman).
   const shape = (out, x, y, z, inf, kit, heavy) => {
-    out.set(x, y, z); if (kit === K.GLOVE || kit === K.SHOE || kit === K.SOLE || kit === K.SHELL || kit === K.MASK || kit === K.RUBBER) return; if (kit === K.VISOR) { out.y = y < 1.8 ? y - .03 : y; out.z += .004; return; }
+    out.set(x, y, z); if (kit === K.GLOVE && y < .84) { // four separate fingers instead of a mitten: slimmer, a little longer
+      const d = .84 - y, F = [[.004, -.20], [.030, -.17], [.058, -.02], [.094, .13]], sd = Math.sign(x) || 1; if (z < .122) { let f = F[0], e = 9; for (const c of F) { const w = Math.abs(z - c[0] - c[1] * d); if (w < e) { e = w; f = c; } } const k = .22 * sm(.012, .03, d), c = f[0] + f[1] * d; out.z = c + (z - c) * (1 - k); const mx = sd * (.370 - .10 * d); out.x = mx + (x - mx) * (1 - k * .9); } out.y = .84 - d * 1.10; }
+    if (kit === K.GLOVE || kit === K.SHOE || kit === K.SOLE || kit === K.SHELL || kit === K.MASK || kit === K.RUBBER) return; if (kit === K.VISOR) { out.y = y < 1.8 ? y - .03 : y; out.z += .004; return; }
     const ax = Math.abs(x), sx = Math.sign(x) || 1;
     if (kit === K.JERSEY) { // pads: a flat, square shelf across the shoulders, then a close-fitting sleeve
       const pad = sm(1.33, 1.46, y) * sm(.05, .13, ax) * sm(.40, .27, ax); out.x += sx * pad * .022; out.y += pad * .026; const zc = .018, dz = z - zc, arm = sm(.19, .27, ax); out.z += Math.sign(dz) * pad * .022 * (1 - arm);
       const plate = sm(1.27, 1.33, y) * sm(1.56, 1.47, y) * sm(.23, .15, ax) * sm(.02, .06, Math.abs(dz)); out.z += Math.sign(dz) * plate * .014; const lim = mixn(.17, .118, arm); const e = Math.abs(out.z - zc); if (e > lim * .72) out.z = zc + Math.sign(dz) * lim * (.72 + .28 * Math.tanh((e / lim - .72) / .28));
-      const lat = sm(1.12, 1.3, y) * sm(1.45, 1.34, y) * sm(.1, .17, ax) * sm(.27, .22, ax); out.x += sx * lat * .012; const belly = sm(1.36, 1.14, y) * sm(.27, .2, ax) * heavy; out.x += (x) * belly * .16; out.z += dz * belly * (dz > 0 ? .34 : .10) + heavy * pad * Math.sign(dz) * .012 * (1 - arm); out.x += sx * heavy * pad * .014; out.y = lower(out.y, Math.abs(out.x)); out.y = mixn(out.y, 1.042, sm(1.082, 1.07, y)); out.z += Math.sign(dz) * .006 * sm(1.12, 1.07, y); out.x += sx * .004 * sm(1.12, 1.07, y); }
+      { const wst = sm(1.34, 1.18, y) * sm(.27, .2, ax); out.x += x * wst * .085 * sm(1.03, 1.12, y); out.z += dz * wst * (dz < 0 ? .16 * sm(1.07, 1.16, y) : .04); } const lat = sm(1.12, 1.3, y) * sm(1.45, 1.34, y) * sm(.1, .17, ax) * sm(.27, .22, ax); out.x += sx * lat * .012; const belly = sm(1.36, 1.14, y) * sm(.27, .2, ax) * heavy; out.x += (x) * belly * .16; out.z += dz * belly * (dz > 0 ? .34 : .10) + heavy * pad * Math.sign(dz) * .012 * (1 - arm); out.x += sx * heavy * pad * .014; out.y = lower(out.y, Math.abs(out.x)); out.y = mixn(out.y, 1.042, sm(1.082, 1.07, y)); out.z += Math.sign(dz) * .006 * sm(1.12, 1.07, y); out.x += sx * .004 * sm(1.12, 1.07, y); }
     if (kit === K.PANTS) { const tuck = 1 - .07 * sm(1.03, 1.06, y); out.x *= tuck; out.z = .02 + (out.z - .02) * tuck; const hip = sm(.80, .95, y), dz = z - .02; out.z += (dz < 0 ? dz * .16 : dz * heavy * .22) * hip; out.x += x * heavy * .15 * hip; const leg = seg['thigh' + (x > 0 ? 'L' : 'R')], t = (.98 - y) / .45, cx = mixn(.125, .163, t), front = sm(.02, .09, z) * sm(.075, .03, Math.abs(ax - cx)); out.z += front * .012 * sm(.68, .73, y) * sm(.90, .85, y); out.z += sm(.02, .08, z) * sm(.07, .03, Math.abs(ax - cx)) * .012 * sm(.505, .53, y) * sm(.62, .59, y); }
     if (kit === K.SKIN && y > 1.45) { const nk = sm(1.74, 1.66, y); if (ax < .16) { out.x += x * nk * (.24 + heavy * .16); out.z += (z - .02) * nk * (.14 + heavy * .14); } const px = Math.abs(out.x), u = sm(.075, .115, px); out.y = mixn(out.y, lower(out.y, px) - .016, u); return; }
     if (kit === K.TRIM) { out.x *= 1.16 + heavy * .1; out.z = .018 + (z - .018) * (1.1 + heavy * .1); out.y = lower(out.y, Math.abs(out.x)) + .003; return; }
@@ -78,7 +80,7 @@ export function build(meshes, rest) {
     for (let i = 0; i < keep.length; i += 3) if (vol.get(of[keep[i]]) < 0) { const t = keep[i + 1]; keep[i + 1] = keep[i + 2]; keep[i + 2] = t; } // some pieces were modelled inside out
     (globalThis.__flip ||= []).push(...[...vol].filter(([, v]) => v < 0).map(([e]) => kinds.get(e) + ':' + e.n)); g.setIndex(keep);
     for (let i = 0; i < n; i++) { const x = P.getX(i), y = P.getY(i), z = P.getZ(i), k = kinds.get(of[i]) || 0, inf = []; kit[i] = k; ref.set([x, y, z], i * 3); let side = 0; for (let q = 0; q < 4; q++) { const w = sw.getComponent(i, q), b = names[si.getComponent(i, q)]; if (w > .001) inf.push([b, w]); if (w > .5 && b === 'handL') side = 1; if (w > .5 && b === 'handR') side = -1; }
-      if (side) { fg[i * 3] = Math.max(0, .968 - y - .112); fg[i * 3 + 1] = -(x - side * .352) * side; fg[i * 3 + 2] = side; }
+      if (side) { shape(v0, x, y, z, [], k, 0); fg[i * 3] = Math.max(0, .968 - v0.y - .112); fg[i * 3 + 1] = -(v0.x - side * .352) * side; fg[i * 3 + 2] = side; }
       shape(v0, x, y, z, inf, k, 0); shape(v1, x, y, z, inf, k, 1); if (k === K.PANTS || k === K.SOCK) { const s = x > 0 === bone('calf.L').x > 0 ? 'L' : 'R', c = bone('calf.' + s), q = k === K.SOCK ? 1 - .17 * sm(.40, .50, y) : 1 - .10 * sm(c.y + .02, c.y - .05, y); for (const v of [v0, v1]) { v.x = c.x + (v.x - c.x) * q; v.z = c.z + (v.z - c.z) * q; } } if (k === K.PANTS) { const hp = bone("pelvis"), w = sm(.70, .84, y) * .30; for (const v of [v0, v1]) { const b = hp.z - .05 - v.z; if (b > 0) v.z += b * w; } } // snug hem, flatter seat
       P.setXYZ(i, v0.x, v0.y, v0.z); bulk.set([v1.x - v0.x, v1.y - v0.y, v1.z - v0.z], i * 3); }
     const seatN = new Map(); { const a = Float32Array.from(P.array), b = a.map((v, i) => v + bulk[i]); closeSeam(g, kit, ref, a, seatN); closeSeam(g, kit, ref, b); for (let i = 0; i < a.length; i++) { P.array[i] = a[i]; bulk[i] = b[i] - a[i]; } }
