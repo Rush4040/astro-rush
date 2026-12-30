@@ -195,7 +195,7 @@ export function think(g, p, human) {
     if (L.kind === 'scrim' && p.slot === 0 && p.team === g.off && !L.ran) {
       const pl = byId[g.play];
       if (!pl.run) return quarterback(g, p, human);
-      if (!pl.qb) { const m = seek(p, g.bx + pl.lane * .12 * g.flip * d, g.los - (pl.draw ? 5 : 4) * d, false, 1); m.fx = p.x + pl.lane * .3 * d; m.fz = p.z + (pl.draw ? 8 * d : 0); return m; }
+      if (!pl.qb) { const m = seek(p, g.bx + pl.lane * .12 * g.flip * d, g.los - (pl.draw ? 5 : 4) * d, false, 1); m.fx = p.x + pl.lane * .3 * g.flip * d; m.fz = p.z + (pl.draw ? 8 * d : 0); return m; }
       if (L.t < pl.at) return still;
     }
     if (L.kind === 'kick' && !human && p.z * d < -52.5 && L.caughtIn) return { ...still, cmd: { t:'kneel' } };
@@ -210,7 +210,7 @@ export function think(g, p, human) {
     const pl = byId[g.play], handed = L.ran;
     if (pl.run) {
       if (p.slot === 1 && !handed && !pl.qb) { const w = p.lane ?? 0; if (pl.fake && L.t < .4) return seek(p, p.x + pl.fake * g.flip * d, p.z + 1.4 * d, true, 0); const h = pl.toss ? [g.bx + w * .55 - g.bx * .55, g.los - 5.5 * d] : pl.draw ? [g.p[g.off * 7].x + .7, g.p[g.off * 7].z + .2 * d] : [g.p[g.off * 7].x + Math.sign(w - g.bx || 1) * .7, g.p[g.off * 7].z - .2 * d]; return seek(p, h[0], h[1], !pl.draw, .5); }
-      if ((pl.lead && pl.pull ? g.lead : pl.pull) === p.slot && L.t < 1.05) { p.lane0 = p.lane; return seek(p, (g.lane ?? g.bx), g.los + (L.t < .55 ? -1.8 : 1.4) * d, true, 0); }
+      if (g.pull === p.slot && L.t < 1.05) { p.lane0 = p.lane; return seek(p, (g.lane ?? g.bx), g.los + (L.t < .55 ? -1.8 : 1.4) * d, true, 0); }
       if (p.slot < 4 && L.t < .5 && !handed && !(p.slot === 2 && pl.form === 'iform')) return routeMove({ ...p, rt: { p: [[p.hx, g.los + 5 * d]], i: 0, end:'go', s:[p.x, p.z], d } });
       return blockMove(g, p, 'run');
     }

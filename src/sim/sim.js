@@ -49,6 +49,7 @@ export class Game {
       const p = this.p[this.off * 7 + s]; p.r = p.R.o; const [x, z] = s < 4 ? F.p[s] : LINE[s - 4]; p.hx = s < 4 ? wx(x * f) : wx(x); p.hz = this.los + z * d; p.rt = null; p.as = null; p.lane = undefined; p.lane0 = undefined;
       const r = play.r?.[s]; if (r && !r.block) p.rt = { p: r.p.map(([a, b]) => [clamp(p.hx + a * f * d, -17.2, 17.2), clamp(p.hz + b * d, -58.5, 58.5)]), i: 0, end: r.end, s: [p.hx, p.hz], d };
     }
+    this.pull = play.pull ? f > 0 ? play.pull : 11 - play.pull : -1; // flipped, the guard from the other side pulls
     this.lead = play.lead ? f > 0 ? play.lead : 11 - play.lead : -1; /* the guard who goes for the linebacker: always the one from the far side of the hole */
     this.lane = play.run ? clamp(this.bx + play.lane * f * d, -15, 15) : undefined;
     if (play.run) this.p[this.off * 7 + (play.qb ? 0 : 1)].lane = this.lane, this.p[this.off * 7 + 5].lane = this.p[this.off * 7 + 6].lane = this.lane;
