@@ -11,7 +11,7 @@ export function quality(players, p, t, held = 0) {
   let near = 20; for (const q of players) if (q.team !== p.team && q.act !== 11 && q.act !== 15) near = Math.min(near, hyp(q.x - p.x, q.z - p.z) + (q.eng >= 0 ? 1.2 : 0));
   const pressure = clamp((4.6 - near) / 3.6, 0, 1), movement = clamp(hyp(p.vx, p.vz) / 7, 0, 1), dx = t.x - p.x, dz = t.z - p.z, n = Math.max(.01, hyp(dx, dz));
   const cross = clamp((1 - (Math.sin(p.face) * dx + Math.cos(p.face) * dz) / n) / 2, 0, 1), backing = clamp(-(p.vx * dx + p.vz * dz) / n / 7, 0, 1);
-  const base = 1.52 - clamp((p.r.thr - 60) / 9, 0, 4) * .24, far = .75 + clamp(n / 40, 0, 1) * .5;
+  const base = 1.34 - clamp((p.r.thr - 60) / 9, 0, 4) * .24, far = .75 + clamp(n / 40, 0, 1) * .5;
   const radius = base * far * (1 + (movement * .25 + pressure * .25 + cross * .15 + backing * .1) * 1.5 * (1 - Math.min(.3, held) * .4 * (1 - movement)));
   return { radius, accuracy: Math.round(clamp(100 - radius * 16, 55, 99)), pressure, movement, cross, backing };
 }
