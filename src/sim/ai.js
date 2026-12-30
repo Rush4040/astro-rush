@@ -119,7 +119,7 @@ function blockMove(g, p, aim) {
   }
   if (!t) { if (aim === 'pass') { const m = seek(p, p.hx, g.los - 1.7 * d, false); m.fx = p.x; m.fz = p.z + d * 9; return m; } return c ? seek(p, c.x + (p.x > c.x ? 1.6 : -1.6), c.z + d * 6, true) : still; }
   p.want = t.id;
-  const k = aim === 'pass' ? .9 : .5, gx = c ? c.x : g.bx, gz = c ? c.z : g.los - 7 * d, ex = t.x + t.vx * .18, ez = t.z + t.vz * .18, dx = gx - ex, dz = gz - ez, n = hyp(dx, dz) || 1;
+  const hole = byId[g.play]?.run && g.live.kind === 'scrim' && g.lane !== undefined && !g.live.turnover && (!c || (c.z - g.los) * d < 0), k = aim === 'pass' ? .9 : .5, gx = hole ? (g.lane + (c ? c.x : g.bx)) / 2 : c ? c.x : g.bx, gz = hole ? g.los - 2.5 * d : c ? c.z : g.los - 7 * d, ex = t.x + t.vx * .18, ez = t.z + t.vz * .18, dx = gx - ex, dz = gz - ez, n = hyp(dx, dz) || 1;
   const m = seek(p, ex + dx / n * k, ez + dz / n * k, aim !== 'pass' || dist(p, t) > 3, aim === 'pass' ? .8 : 0); if (aim === 'pass') { m.fx = t.x; m.fz = t.z; } return m;
 }
 
@@ -155,13 +155,13 @@ function matchUp(g) {
 const MATCH = .55;
 function cover(g, p) {
   const o = 1 - p.team, d = dirOf(o), a = p.as || { t:'zone', x:0, z:8, r:8 }, k = g.cpu(p.team), T = g.live.t, qb = g.p[o * 7];
-  const wx = x => clamp(g.bx + x * d, -16, 16), fake = g.live.fake && T > .35 && T < 1.15 + (p.r.cov < 80 ? .25 : 0);
+  const wx = x => clamp(g.bx + x * d, -16, 16), fake = g.live.fake && T > .35 && T < (byId[g.play]?.run ? .5 + (p.r.cov < 80 ? .1 : 0) : 1.15 + (p.r.cov < 80 ? .25 : 0));
   if (T > (g.live.matchT ?? MATCH) && !fake) { matchUp(g); return cover(g, p); }
   if (fake && p.slot < 2 && a.t !== 'man' && a.t !== 'blitz' && a.t !== 'deep') return seek(p, p.x + (g.bx - p.x) * .2, g.los + 3 * d, false);
   if (a.t === 'blitz') { if (T < (g.isHuman(1 - p.team) ? .85 : .22)) return seek(p, p.x, p.z, false); const past = (p.z - g.los) * d < .6; const x = past ? qb.x + qb.vx * .25 : wx(a.gap), z = past ? qb.z + qb.vz * .25 : g.los - .5 * d; const m = seek(p, x, z, true, 0); if (dist(p, qb) < 1.55) m.btn = BTN.B; return m; }
   if (a.t === 'spy') { const m = seek(p, qb.x * .9 + g.bx * .1, g.los + 4 * d, false); m.fx = qb.x; m.fz = qb.z; return m; }
   if (a.t === 'box') { const c = g.car >= 0 ? g.p[g.car] : qb; if (T > 1.6) { const r = g.p[o * 7 + 1]; return trail(g, p, r, d, .3); } const m = seek(p, wx(a.x) * .6 + c.x * .4, g.los + (T < .4 ? a.z : 1.5) * d, true); m.fx = c.x; m.fz = c.z; return m; }
-  if (a.t === 'man') { const r = g.p[o * 7 + a.m]; if (a.press && T < .5 && !p.pressed) { if (dist(p, r) < 1.35) { p.pressed = true; r.slow = .45 + (p.r.str - 60) * .006; r.vx *= .35; r.vz *= .35; } else { const m = seek(p, r.x, r.z + d * .7, true, .6); m.fx = r.x; m.fz = r.z; return m; } } return trail(g, p, r, d, k.react); }
+  if (a.t === 'man') { const r = g.p[o * 7 + a.m]; if (a.m === 1 && T < 2.2 && (g.los - r.z) * d > 1 && Math.abs(r.x - g.bx) < 6) { const m = seek(p, r.x * .6 + g.bx * .4, g.los + 3.8 * d, false); m.fx = r.x; m.fz = r.z; return m; } /* his back is still in the backfield: hold your ground */ if (a.press && T < .5 && !p.pressed) { if (dist(p, r) < 1.35) { p.pressed = true; r.slow = .45 + (p.r.str - 60) * .006; r.vx *= .35; r.vz *= .35; } else { const m = seek(p, r.x, r.z + d * .7, true, .6); m.fx = r.x; m.fz = r.z; return m; } } return trail(g, p, r, d, k.react); }
   // zones: hold the landmark, carry whoever is the biggest threat inside it
   let threat = null, m0 = 1e9;
   for (let s = 1; s <= 3; s++) {
@@ -170,12 +170,12 @@ function cover(g, p) {
     else { const e = hyp(rx - wx(a.x), (rz - a.z)); if (e < a.r && e < m0) { m0 = e; threat = r; } }
   }
   let x = wx(a.x), z = g.los + a.z * d;
-  if (a.t === 'deep') { const rz = threat ? (threat.z - g.los) * d : 0; x = threat ? x * .35 + (threat.x + threat.vx * .25) * .65 : x; z = g.los + d * Math.max(a.z * smooth(-.5, 1.6, T) + 9 * (1 - smooth(-.5, 1.6, T)), rz + 3.4 + Math.max(0, threat ? threat.vz * d * .3 : 0)); }
+  if (a.t === 'deep') { const rz = threat ? (threat.z - g.los) * d : 0; x = threat ? x * .35 + (threat.x + threat.vx * .25) * .65 : x; z = g.los + d * Math.max(a.z * smooth(-.5, 1.6, T) + 9 * (1 - smooth(-.5, 1.6, T)), rz + 3.9 + Math.max(0, threat ? threat.vz * d * .3 : 0)); }
   else if (threat) { x = x * .3 + (threat.x + threat.vx * .15) * .7; z = z * .3 + (threat.z + d * 1.1) * .7; }
   const m = seek(p, x, clamp(z, -58, 58), hyp(x - p.x, z - p.z) > 3, 1.6); if (!m.sp) { m.fx = qb.x; m.fz = qb.z; } return m;
 }
 function trail(g, p, r, d, lag) {
-  lag *= .5;
+  lag *= .4;
   // React to where the receiver was a beat ago, so sharp breaks really do win separation.
   const q = r.hist ? r.hist[Math.min(r.hist.length - 1, Math.round(lag * 20 * (1.42 - p.r.cov / 140)))] || r : r;
   const L = g.live, ins = r.x > g.bx ? -.35 : .35, mine = (p.z - g.los) * d, his = (r.z - g.los) * d, vert = q.vz * d > 2.5, over = mine - his;
@@ -221,7 +221,7 @@ export function think(g, p, human) {
   if (!c) return still;
   const committed = L.ran || L.caught || L.turnover || c.slot !== 0 || (c.z - g.los) * dirOf(c.team) > -.3;
   if (committed) {
-    if (p.react === undefined || p.react > 5) p.react = (p.slot >= 4 ? .1 : p.as?.t === 'box' ? .12 : g.play && byId[g.play]?.run && !L.scramble ? .46 : .34) + g.cpu(p.team).react * (p.slot >= 4 ? .3 : .75);
+    if (p.react === undefined || p.react > 5) p.react = (p.slot >= 4 ? .1 : p.as?.t === 'box' ? .28 : g.play && byId[g.play]?.run && !L.scramble ? (byId[g.play].draw ? .46 : (p.z - g.los) * dirOf(1 - p.team) > 7 ? .12 : (p.slot > 1 ? .21 : .43) - Math.max(0, byId[g.play].at - .55) * 2) : .34) + g.cpu(p.team).react * (p.slot >= 4 ? .3 : .75);
     p.react -= DT; if (p.react <= 0 || dist(p, c) < 3) return pursue(g, p, c);
   }
   if (p.slot >= 4) {

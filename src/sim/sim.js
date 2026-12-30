@@ -301,11 +301,11 @@ export class Game {
 
   /* ================= bodies ================= */
   engagements(dt) {
-    const T = possTeam(this), c = this.car >= 0 ? this.p[this.car] : null, L = this.live, d = dirOf(T), run = L.ran || L.caught || L.turnover || L.kind === 'kick' || c && c.slot !== 0;
+    const T = possTeam(this), c = this.car >= 0 ? this.p[this.car] : null, L = this.live, d = dirOf(T), run = L.ran || L.caught || L.turnover || L.kind === 'kick' || c && c.slot !== 0, called = L.kind === 'scrim' && byId[this.play]?.run && !L.turnover, hole = called && (!c || (c.z - this.los) * d < 3) ? this.lane : undefined;
     for (const b of this.p) {
       if (b.team !== T || b.id === this.car) { if (b.team === T && b.eng >= 0) this.unlink(b); continue; }
       if (b.eng < 0) {
-        if (b.want < 0 || !free(b) || b.act || b.cd > 0) continue; let q = null, m = 1.25;
+        if (b.want < 0 || !free(b) || b.act || b.cd > 0) continue; let q = null, m = called && b.slot >= 4 && L.t < 1.1 ? 1.6 : 1.25;
         for (const e of this.p) if (e.team !== T && e.eng < 0 && !isDown(e) && e.act !== ACT.LUNGE && e.imm <= 0) { const r = dist(b, e); if (r < m && facing(b, e) > 0 && facing(e, b) > -.55) { m = r; q = e; } }
         if (!q || this.ball.m === 'loose') continue; b.eng = q.id; q.eng = b.id; b.engT = q.engT = 0; q.wx = q.wz = 0; setAct(b, 0); setAct(q, 0); this.emit('pads', {}); continue;
       }
@@ -313,13 +313,13 @@ export class Game {
       const k = (q.r.str - b.r.blk) * .012, cx = c ? c.x : this.ball.x, cz = c ? c.z : this.ball.z; let wx = cx - q.x, wz = cz - q.z, n = hyp(wx, wz) || 1; wx /= n; wz /= n;
       if (q.wx || q.wz) { const h = this.ctl.some(o => o.pid === q.id && !o.gone && o.idle < .5); if (h) { wx = q.wx; wz = q.wz; } }
       let nx = (q.x - b.x) / (gap || 1), nz = (q.z - b.z) / (gap || 1);
-      const rush = run ? .35 : Math.min(1.5, .55 + b.engT * .3) * (1 + k * 1.6), drv = run ? 1.35 - k * 3 : 0;
-      const vx = wx * rush + nx * drv, vz = wz * rush + (nz * .5 + d * .5) * drv, e = 7 * dt;
+      const rush = run || called ? .3 : Math.min(1.5, .55 + b.engT * .3) * (1 + k * 1.6), drv = run || called ? 1.5 - k * 3 : 0, off = hole === undefined ? 9 : q.x - hole, wall = Math.abs(off) < 3.6 ? (Math.sign(off) || 1) * (1.5 - k * 3) : 0; // on a run, turn him out of the hole
+      const vx = wx * rush + nx * drv * (wall ? .3 : 1) + wall, vz = wz * rush + (nz * .5 + d * .5) * drv, e = 7 * dt;
       q.vx += (vx - q.vx) * e; q.vz += (vz - q.vz) * e; q.x += q.vx * dt; q.z += q.vz * dt;
       const tx = q.x + wx * .92, tz = q.z + wz * .92, s = Math.min(1, dt * 3.4); let gx = lerp(b.x, tx, s) - q.x, gz = lerp(b.z, tz, s) - q.z; const g = hyp(gx, gz) || 1; const ox = b.x, oz = b.z; b.x = q.x + gx / g * .92; b.z = q.z + gz / g * .92; b.vx = (b.x - ox) / dt * .5 + q.vx * .5; b.vz = (b.z - oz) / dt * .5 + q.vz * .5;
       b.face = turn(b.face, Math.atan2(q.x - b.x, q.z - b.z), 12 * dt); q.face = turn(q.face, Math.atan2(b.x - q.x, b.z - q.z), 12 * dt);
-      const cpu = this.cpu(q.team), hz = (run ? .28 + b.engT * .3 : L.t < (this.isHuman(b.team) ? 2.4 : .8) ? .015 : (.055 + .085 * b.engT) * (this.isHuman(b.team) ? .56 : 1)) * clamp(1 + k * 2.4, .4, 2) * cpu.shed; if (rnd(this) < hz * dt) { this.shed(b, q); continue; }
-      if (c && dist(q, c) < 1.05 && q.tcd <= 0 && c.act !== ACT.HURDLE) { q.tcd = .8; if (rnd(this) < .3) { this.unlink(b); this.contact(q, c, .22); if (this.phase !== 'live') return; } }
+      const cpu = this.cpu(q.team), hz = (called ? (b.engT < (byId[this.play].draw ? .9 : .6) ? .03 : .15 + b.engT * .27) : run ? .28 + b.engT * .3 : L.t < (this.isHuman(b.team) ? 2.4 : .8) ? .015 : (.055 + .085 * b.engT) * (this.isHuman(b.team) ? .56 : 1)) * clamp(1 + k * 2.4, .4, 2) * cpu.shed; if (rnd(this) < hz * dt) { this.shed(b, q); continue; }
+      if (c && dist(q, c) < 1.05 && q.tcd <= 0 && c.act !== ACT.HURDLE) { q.tcd = .8; if (rnd(this) < (called ? .18 : .3)) { this.unlink(b); this.contact(q, c, .22); if (this.phase !== 'live') return; } }
     }
   }
   unlink(b) { const q = this.p[b.eng]; if (q && q.eng === b.id) { q.eng = -1; } b.eng = -1; }
@@ -362,7 +362,7 @@ export class Game {
     for (const o of this.p) if (o.team === q.team && o !== q && !isDown(o) && dist(o, c) < 1.7) k -= .1;
     const cd = this.cpu(q.team); if (!this.isHuman(q.team)) k += this.diff === 0 ? .06 : 0;
     k = clamp(k, .02, .88);
-    if (rnd(this) < k) { const s = Math.sign((q.x - c.x) * Math.cos(c.face) - (q.z - c.z) * Math.sin(c.face)) || 1; if (dive) { q.vx *= .5; q.vz *= .5; } else { setAct(q, ACT.STUMBLE, s); q.vx = q.vx * .3; q.vz = q.vz * .3; if (c.act === ACT.STIFF || c.act === ACT.TRUCK) { const n = hyp(q.x - c.x, q.z - c.z) || 1, f = c.act === ACT.STIFF ? 4.4 : 3.6; q.vx = (q.x - c.x) / n * f + c.vx * .25; q.vz = (q.z - c.z) / n * f + c.vz * .25; } } if (c.act === ACT.TRUCK) { const a = Math.atan2(c.vx, c.vz); setAct(q, ACT.TACKLED, -1); q.tf = undefined; q.with = -1; q.face = a + Math.PI; q.vx = c.vx * .55 + Math.cos(a) * s * 1.6; q.vz = c.vz * .55 - Math.sin(a) * s * 1.6; } q.tcd = 1.2; if (c.act !== ACT.HURDLE) { const f = c.act === ACT.STIFF ? .74 : c.act === ACT.JUKE ? .9 : c.act === ACT.TRUCK ? .68 : .76; c.vx *= f; c.vz *= f; c.slow = c.act === ACT.JUKE ? .3 : .55; } /* winning a collision still costs speed */ if (!c.act) { setAct(c, ACT.STIFF, s); c.at = .15; } if (c.act === ACT.STIFF) c.at = Math.min(c.at, .16); this.emit('broke', { pid: c.id, stiff: c.act === ACT.STIFF }); return; }
+    if (rnd(this) < k) { const s = Math.sign((q.x - c.x) * Math.cos(c.face) - (q.z - c.z) * Math.sin(c.face)) || 1; if (dive) { q.vx *= .5; q.vz *= .5; } else { setAct(q, ACT.STUMBLE, s); q.vx = q.vx * .3; q.vz = q.vz * .3; if (c.act === ACT.STIFF || c.act === ACT.TRUCK) { const n = hyp(q.x - c.x, q.z - c.z) || 1, arm = c.act === ACT.STIFF, f = arm ? 4.4 : 3.6; let ux = (q.x - c.x) / n, uz = (q.z - c.z) / n; if (arm) { ux = ux * .45 + Math.cos(c.face) * s * .9; uz = uz * .45 - Math.sin(c.face) * s * .9; const m = hyp(ux, uz) || 1; ux /= m; uz /= m; } /* the arm throws him aside, out of the running path */ q.vx = ux * f + c.vx * (arm ? .1 : .25); q.vz = uz * f + c.vz * (arm ? .1 : .25); } } if (c.act === ACT.TRUCK) { const a = Math.atan2(c.vx, c.vz); setAct(q, ACT.TACKLED, -1); q.tf = undefined; q.with = -1; q.face = a + Math.PI; q.vx = c.vx * .55 + Math.cos(a) * s * 1.6; q.vz = c.vz * .55 - Math.sin(a) * s * 1.6; } q.tcd = 1.2; if (c.act !== ACT.HURDLE) { const f = c.act === ACT.STIFF ? .74 : c.act === ACT.JUKE ? .9 : c.act === ACT.TRUCK ? .68 : .76; c.vx *= f; c.vz *= f; c.slow = c.act === ACT.JUKE ? .3 : .55; } /* winning a collision still costs speed */ if (!c.act) { setAct(c, ACT.STIFF, s); c.at = .15; } if (c.act === ACT.STIFF) c.at = Math.min(c.at, .16); this.emit('broke', { pid: c.id, stiff: c.act === ACT.STIFF }); return; }
     const closing = hyp(c.vx - q.vx, c.vz - q.vz), hard = closing > 10.5 || dive && closing > 8.5;
     const fum = L_fum(this, c, hard, dive); c.act === ACT.THROW && c.throw && (c.throw = null);
     if (rnd(this) < fum) { this.fumble(c, q); return; }
