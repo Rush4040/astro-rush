@@ -145,9 +145,18 @@ function pursue(g, p, c) {
 }
 
 /* ---------- coverage ---------- */
+// Zones hand off early, then every receiver gets a man of his own who stays with him until the play is over.
+function matchUp(g) {
+  g.live.matched = true; const o = g.off * 7, D = [], R = [1, 2, 3].filter(s => !(g.p[o + s].rt === null)); const taken = new Set();
+  for (let s = 0; s < 4; s++) { const p = g.p[(1 - g.off) * 7 + s], t = p.as?.t; if (t === 'man') taken.add(p.as.m); else if ((t === 'zone' || t === 'deep' || t === 'box') && !isDown(p)) D.push(p); }
+  const need = R.filter(m => !taken.has(m)); let best = null, cost = 1e9; const go = (i, used, c, a) => { if (c >= cost) return; if (i === need.length || used.length === D.length) { cost = c; best = a; return; } const r = g.p[o + need[i]]; for (const p of D) if (!used.includes(p)) { const e = hyp(r.x + r.vx * .4 - p.x, r.z + r.vz * .4 - p.z); go(i + 1, [...used, p], c + e * e, [...a, [p, need[i]]]); } };
+  go(0, [], 0, []); for (const [p, m] of best || []) p.as = { t: 'man', m, match: true };
+}
+const MATCH = .55;
 function cover(g, p) {
   const o = 1 - p.team, d = dirOf(o), a = p.as || { t:'zone', x:0, z:8, r:8 }, k = g.cpu(p.team), T = g.live.t, qb = g.p[o * 7];
   const wx = x => clamp(g.bx + x * d, -16, 16), fake = g.live.fake && T > .35 && T < 1.15 + (p.r.cov < 80 ? .25 : 0);
+  if (T > MATCH && !g.live.matched && !fake) { matchUp(g); return cover(g, p); }
   if (fake && p.slot < 2 && a.t !== 'man' && a.t !== 'blitz' && a.t !== 'deep') return seek(p, p.x + (g.bx - p.x) * .2, g.los + 3 * d, false);
   if (a.t === 'blitz') { if (T < (g.isHuman(1 - p.team) ? .85 : .22)) return seek(p, p.x, p.z, false); const past = (p.z - g.los) * d < .6; const x = past ? qb.x + qb.vx * .25 : wx(a.gap), z = past ? qb.z + qb.vz * .25 : g.los - .5 * d; const m = seek(p, x, z, true, 0); if (dist(p, qb) < 1.55) m.btn = BTN.B; return m; }
   if (a.t === 'spy') { const m = seek(p, qb.x * .9 + g.bx * .1, g.los + 4 * d, false); m.fx = qb.x; m.fz = qb.z; return m; }
@@ -166,13 +175,14 @@ function cover(g, p) {
   const m = seek(p, x, clamp(z, -58, 58), hyp(x - p.x, z - p.z) > 3, 1.6); if (!m.sp) { m.fx = qb.x; m.fz = qb.z; } return m;
 }
 function trail(g, p, r, d, lag) {
+  lag *= .5;
   // React to where the receiver was a beat ago, so sharp breaks really do win separation.
   const q = r.hist ? r.hist[Math.min(r.hist.length - 1, Math.round(lag * 20 * (1.42 - p.r.cov / 140)))] || r : r;
-  const L = g.live, ins = r.x > g.bx ? -.55 : .55, mine = (p.z - g.los) * d, his = (r.z - g.los) * d, vert = q.vz * d > 2.5, over = mine - his;
+  const L = g.live, ins = r.x > g.bx ? -.35 : .35, mine = (p.z - g.los) * d, his = (r.z - g.los) * d, vert = q.vz * d > 2.5, over = mine - his;
   let x = q.x + q.vx * lag * .55 + ins, al = (q.z - g.los) * d + q.vz * d * lag * .55 + .2;
   // Keep a cushion while he runs straight at you; only drive downhill once he breaks.
-  if (over > .4 && (vert || L.t < .45)) { al = Math.max(al + 1.6, mine + (over < 4.2 ? clamp((4.6 - over) * .8, .2, 3) : 0)); x = q.x * .8 + p.x * .2 + ins; }
-  const z = g.los + al * d, far = hyp(x - p.x, z - p.z), m = seek(p, x, z, far > .7, .7); m.sp = far > 1 && !(over > 3.4 && vert); if (L.t < .9 && over > 1.5 && !m.sp) { m.fx = r.x; m.fz = r.z; } return m;
+  if (over > .4 && (vert || L.t < .45)) { al = Math.max(al + 1.6, mine + (over < 2.7 ? clamp((2.7 + .4 - over) * .8, .2, 3) : 0)); x = q.x * .8 + p.x * .2 + ins; }
+  const z = g.los + al * d, far = hyp(x - p.x, z - p.z), m = seek(p, x, z, far > .7, .7); m.sp = far > 1 && !(over > 2.7 - .6 && vert); if (L.t < .9 && over > 1.5 && !m.sp) { m.fx = r.x; m.fz = r.z; } return m;
 }
 
 /* ---------- everyone ---------- */
@@ -266,7 +276,7 @@ export function callOffense(g, team) {
 export function callDefense(g, team) {
   const o = 1 - team, d = dirOf(o), togo = (g.first - g.los) * d, r = rnd(g), toGoal = 50 - g.los * d;
   if (g.q % 2 === 0 && g.clock < 15 && toGoal > 35) return 'prevent';
-  const w = { cover1:3, press:1.3, spy:.6, cover2:2.4, cover3:2.6, robber:1.4, lbblitz:1.1, cbblitz:.8, zero:.35, runstop: togo < 3 ? 3 : togo > 8 ? .2 : 1.1, prevent: togo > 16 ? 2 : .05 };
+  const w = { cover1:4, press:1.8, spy:.6, cover2:2, cover3:2.2, robber:1.2, lbblitz:1.1, cbblitz:.8, zero:.35, runstop: togo < 3 ? 3 : togo > 8 ? .2 : 1.1, prevent: togo > 16 ? 2 : .05 };
   let s = 0; for (const k in w) s += w[k]; let x = r * s; for (const k in w) { x -= w[k]; if (x <= 0) return k; } return 'cover3';
 }
 const pick = (g, a) => a[Math.floor(rnd(g) * a.length)];

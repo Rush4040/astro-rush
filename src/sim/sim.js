@@ -36,7 +36,7 @@ export class Game {
   setFirst() { const d = dirOf(this.off); this.first = clamp(this.los + 10 * d, -50, 50); }
   toCall() {
     this.phase = 'call'; this.pt = CALL_TIME; this.calls = [null, null]; this.play = this.def = null; this.car = -1; this.kick = null; this.serial++; this.callT = 0; this.live = { t: 0, kind: 'scrim' };
-    for (const p of this.p) { p.eng = -1; p.imm = 0; p.boost = this.isHuman(p.team) ? 1 : DIFF[this.diff].spd; p.st = Math.min(100, p.st + 30); if (p.act !== ACT.DOWN && p.act !== ACT.TACKLED) setAct(p, 0); else setAct(p, ACT.GETUP); p.y = 0; }
+    for (const p of this.p) { p.eng = -1; p.imm = 0; p.boost = this.isHuman(p.team) ? 1 : DIFF[this.diff].spd; p.st = Math.min(100, p.st + 30); if (p.act === ACT.DOWN || p.act === ACT.TACKLED || p.act === ACT.DIVE) setAct(p, ACT.GETUP); else if (p.act !== ACT.GETUP) setAct(p, 0); p.y = 0; }
     this.ball = { m: 'spot', x: this.bx, y: .16, z: this.los, vx: 0, vy: 0, vz: 0, t: 0 };
   }
   lineUp() {
@@ -196,9 +196,14 @@ export class Game {
   tickRunoff(dt) { if (this.runoff > 0 && !this.practice) { const k = Math.min(this.runoff, dt * 4.5, Math.max(0, this.clock)); this.runoff -= dt * 4.5; this.clock -= k; } }
   ph_coin(dt) { this.pt -= dt; for (const p of this.p) { const a = (p.slot - 3) * .32; this.go(p, (p.slot - 3) * 1.5, -dirOf(p.team) * (3.4 + Math.cos(a) * 1.2), dt); if (hyp(p.vx, p.vz) < .8) p.face = turn(p.face, p.team ? Math.PI : 0, dt * 6); } this.animate(dt); if (this.pt <= 0) this.kickoff(1 - this.recv); }
   go(p, x, z, dt) { const m = seek(p, x, z, true, 1.5); move(p, m.mx, m.mz, m.sp, dt); }
+  // Back to his own side between plays: a jog when it is far, a walk when it is close.
+  huddle(p, off, los, dt, pace) {
+    const d = dirOf(off), s = p.team === off ? -1 : 1, a = p.slot / 7 * 6.28, hz = clamp(los + d * s * (s < 0 ? 8.5 : 6.5), -57, 57), x = clamp(this.bx + Math.cos(a) * 1.9, -17, 17), z = hz + Math.sin(a) * 1.9, e = hyp(x - p.x, z - p.z), m = seek(p, x, z, false, 1.2), k = pace * (e > 9 ? 1 : e > 4 ? .72 : .5);
+    move(p, m.mx * k, m.mz * k, false, dt); if (hyp(p.vx, p.vz) < .7) p.face = turn(p.face, Math.atan2(this.bx - p.x, hz - p.z), dt * 5);
+  }
   ph_call(dt) {
     this.tickRunoff(dt); this.pt -= dt; this.callT += dt; const d = dirOf(this.off);
-    for (const p of this.p) { if (p.act === ACT.GETUP && p.at < DUR[ACT.GETUP]) continue; const s = p.team === this.off ? -1 : 1, a = p.slot / 7 * 6.28, hz = this.los + d * s * (s < 0 ? 8.5 : 6.5); this.go(p, clamp(this.bx + Math.cos(a) * 1.9, -17, 17), clamp(hz + Math.sin(a) * 1.9, -59, 59), dt); if (hyp(p.vx, p.vz) < .7) p.face = turn(p.face, Math.atan2(this.bx - p.x, hz - p.z), dt * 7); }
+    for (const p of this.p) { if (p.act === ACT.GETUP && p.at < DUR[ACT.GETUP]) { p.vx = p.vz = 0; continue; } this.huddle(p, this.off, this.los, dt, .9); }
     this.separate(); this.animate(dt);
     for (const t of [this.off, 1 - this.off]) if (this.calls[t] === null) { const human = this.isHuman(t); if (!human && this.callT > 1.1 || this.pt <= 0 || this.conv && !this.conv.two && t !== this.off) { this.calls[t] = t === this.off ? callOffense(this, t) : callDefense(this, t); this.flips[t] = rnd(this) < .5 ? 1 : -1; if (this.conv && t === this.off) this.conv.two = this.calls[t] !== 'xp'; } }
     if (this.calls[0] !== null && this.calls[1] !== null && this.callT > .7) { if (this.conv) this.conv.two = this.calls[this.off] !== 'xp'; this.lineUp(); }
@@ -285,7 +290,7 @@ export class Game {
       p.at += dt; const D = DUR[p.act]; p.y = 0; if (Math.abs(p.x) > 22.5) { p.x = Math.sign(p.x) * 22.5; p.vx = 0; } if (Math.abs(p.z) > 63.5) { p.z = Math.sign(p.z) * 63.5; p.vz = 0; } // the wall
       if (p.act === ACT.JUMP || p.act === ACT.HURDLE) { const u = p.at / D; p.y = (p.act === ACT.JUMP ? 3.4 : 3.1) * u * (1 - u); }
       if (p.act === ACT.THROW && p.throw && p.at > .2) this.release(p);
-      if (D && p.at >= D) { if (p.act === ACT.DIVE) { const c = this.car === p.id && this.phase === 'live'; setAct(p, ACT.DOWN, 0); if (c) this.endPlay('Down by diving'); } else if (p.act === ACT.DOWN) { if (this.phase === 'live') setAct(p, ACT.GETUP); } else setAct(p, 0); }
+      if (D && p.at >= D) { if (p.act === ACT.DIVE) { const c = this.car === p.id && this.phase === 'live'; setAct(p, ACT.DOWN, 0); if (c) this.endPlay('Down by diving'); } else if (p.act === ACT.DOWN) { if (this.phase === 'live') { setAct(p, ACT.GETUP); p.at = .55; } } else setAct(p, 0); }
     }
   }
 
@@ -366,7 +371,7 @@ export class Game {
     if (b.m === 'air' && b.kind === 'pass') return this.passStep(dt);
     if (b.m === 'air') return this.kickStep(dt);
     // loose ball
-    if (b.y < .16) { b.y = .16; if (Math.abs(b.vy) > 1.2) { b.vy = -b.vy * .48; b.vx = b.vx * .72 + (rnd(this) - .5) * 1.8; b.vz = b.vz * .72 + (rnd(this) - .5) * 1.8; } else { b.vy = 0; const k = Math.exp(-1.5 * dt); b.vx *= k; b.vz *= k; } }
+    if (b.y < .16) this.bounce(b, dt);
     const d = dirOf(b.team), kick = b.kind === 'kick';
     if (kick && b.z * d > GOAL) return this.endPlay('Touchback', { touchback: 1 });
     if (Math.abs(b.x) > HW || Math.abs(b.z) > BACK) { if (kick) return this.kickOut(); if (b.z * d < -GOAL) return this.endPlay('SAFETY', { safety: b.team }); if (b.z * d > GOAL) return this.endPlay('Touchback', { touchback: 1, to: 1 - b.team }); return this.endPlay('Out of bounds', { oob: 1, spot: b.z, fumOut: b.team }); }
@@ -376,6 +381,8 @@ export class Game {
     if (kick && n.team === b.team) { if (L.type === 'punt') return this.endPlay('Punt downed', { downed: 1, spot: b.z }); this.say('ONSIDE KICK RECOVERED!'); this.take(n); this.live.turnover = false; this.live.kept = true; this.endPlay('Recovered', { keep: n.team, spot: b.z }); return; }
     const scrum = this.p.filter(p => p.team !== n.team && !isDown(p) && dist(p, n) < 1.9).length; this.take(n); if (!kick) { if (n.team !== b.team) { this.live.turnover = true; this.stats[b.team].to++; this.zoneCheck(n); this.say('TURNOVER!'); this.emit('turnover', { team: n.team }); } else this.live.recov = true; setAct(n, ACT.CATCH); n.at = .2; if (scrum) { setAct(n, ACT.TACKLED, 1); n.vx = n.vz = 0; this.endPlay('Fumble recovered', { spot: n.z }); } } else { this.live.returned = true; this.live.caughtIn = false; }
   }
+  // A football never bounces true: every hop loses speed and kicks off sideways, then it rolls to a stop.
+  bounce(b, dt) { if (this.phase !== 'live') b.m = 'loose'; b.y = .16; if (Math.abs(b.vy) > 1.2) { b.vy = -b.vy * .48; b.vx = b.vx * .72 + (rnd(this) - .5) * 1.8; b.vz = b.vz * .72 + (rnd(this) - .5) * 1.8; } else { b.vy = 0; const k = Math.exp(-1.5 * dt); b.vx *= k; b.vz *= k; } }
   zoneCheck(p) { this.live.ezone = p.z * dirOf(p.team) < -GOAL ? p.team : undefined; }
   take(p) { this.car = p.id; this.ball.m = 'held'; this.live.takeZ = p.z; this.live.grace = this.live.t + .22; p.moves = 0; p.lane = undefined; if (p.act === ACT.JUMP) p.at = Math.max(p.at, .35); this.follow(-1, p.id); for (const q of this.p) q.react = this.live.thrown ? (this.ball.t > (q.aware ?? 1) ? 0 : .15) : undefined; }
   kickOut() { const b = this.ball, L = this.live; if (L.type === 'kickoff') return this.endPlay('Kick out of bounds', { kickOob: 1 }); return this.endPlay('Out of bounds', { downed: 1, spot: b.z }); }
@@ -409,7 +416,7 @@ export class Game {
       if (tight > .2) { const q = foe.sort((a, c) => dist(a, b) - dist(c, b))[0]; if (!q.act) setAct(q, ACT.SWAT); return r < .27 ? this.tip(p) : this.bat(q, 'BROKEN UP'); } return r < .16 ? this.tip(p) : this.bat(p, 'DROPPED');
     }
     const cpu = this.cpu(p.team), mate = near < 1.2;
-    if (line) k = .03; else { k = (.67 + (p.r.cat - 70) * .006 + (p.r.cov - 85) * .003 - Math.max(0, e - .45) * .45 - (mate ? .26 : 0) - (v > 24 ? .1 : 0) - (dive ? .18 : 0) - (1 - see) * .25) * cpu.pick + (timed ? .34 : 0) + (b.tip ? .12 : 0) + (c && !timed ? -.12 : 0); if (this.conv) k *= .3; }
+    if (line) k = .03; else { k = (.47 + (p.r.cat - 70) * .006 + (p.r.cov - 85) * .003 - Math.max(0, e - .45) * .45 - (mate ? .26 : 0) - (v > 24 ? .1 : 0) - (dive ? .18 : 0) - (1 - see) * .25) * cpu.pick + (timed ? .34 : 0) + (b.tip ? .12 : 0) + (c && !timed ? -.12 : 0); if (this.conv) k *= .3; }
     const r = rnd(this); if (r < clamp(k, .01, .9)) return this.caught(p); if (line && rnd(this) < .75) return false;
     const touch = line ? .8 : mate ? .5 + (p.r.cov - 85) * .008 + (timed || jump ? .2 : 0) - Math.max(0, e - .6) * .5 : .7 - Math.max(0, e - .6) * .6; if (rnd(this) > touch) return false;
     if (!p.act) setAct(p, ACT.SWAT); return rnd(this) < .24 ? this.tip(p) : this.bat(p, 'SWATTED');
@@ -441,9 +448,9 @@ export class Game {
     if (good) { this.score[T] += xp ? 1 : 3; this.say(xp ? 'EXTRA POINT GOOD' : 'FIELD GOAL IS GOOD!'); this.emit('score', { team: T, pts: xp ? 1 : 3 }); } else { this.say(short ? 'SHORT — NO GOOD' : 'NO GOOD'); this.emit('miss', {}); }
     const next = this.practice ? { k: 'drive', team: T, z: -20 * dirOf(T) } : good && !xp && this.q > 4 ? { k: 'over' } : good || xp ? { k: 'kickoff', team: T } : { k: 'drive', team: o, z: clampSpot(this.los - 6.5 * dirOf(T), o) }; this.finish(good ? 'Good' : 'No good', 3.6, next);
   }
-  finish(why, time, next) { this.phase = 'dead'; this.pt = this.deadT = time; this.next = next; this.why = why; this.emit('dead', { why }); }
+  finish(why, time, next) { const L = this.live, c = this.car; this.cheer = why === 'SACKED' && this.by >= 0 ? { id: this.by, team: this.p[this.by].team } : L.turnover && c >= 0 ? { id: c, team: this.p[c].team } : null; this.phase = 'dead'; this.pt = this.deadT = time; this.next = next; this.why = why; this.emit('dead', { why }); }
   endPlay(why, o = {}) {
-    if (this.phase !== 'live') return; const L = this.live, b = this.ball, c = this.car >= 0 ? this.p[this.car] : null, off = this.off, d = dirOf(off), poss = o.keep ?? (c ? c.team : o.fumOut ?? off), pd = dirOf(poss); let spot = o.spot ?? (c ? c.z : b.z); const y = c ? this.credit(c) : 0;
+    if (this.phase !== 'live') return; this.by = o.by ?? -1; const L = this.live, b = this.ball, c = this.car >= 0 ? this.p[this.car] : null, off = this.off, d = dirOf(off), poss = o.keep ?? (c ? c.team : o.fumOut ?? off), pd = dirOf(poss); let spot = o.spot ?? (c ? c.z : b.z); const y = c ? this.credit(c) : 0;
     this.bx = clamp(c ? c.x : L.thrown && o.inc ? this.bx : b.x, -3.1, 3.1); if (o.sack) { this.stats[poss].sacksTaken = (this.stats[poss].sacksTaken || 0) + 1; this.stats[1 - poss].sacks++; this.p[o.by].s.sack++; } let T = 2.7, next; for (const p of this.p) if (p.eng >= 0 && this.p[p.eng].eng !== p.id) p.eng = -1;
     this.runoff = 0; this.result = '';
     if (this.conv) { this.say('NO GOOD'); return this.finish('No good', 3, { k: 'kickoff', team: this.conv.team }); }
@@ -467,10 +474,17 @@ export class Game {
   }
   ph_dead(dt) {
     this.pt -= dt; const el = this.deadT - this.pt; if (el > .8) this.tickRunoff(dt); const b = this.ball;
-    if (b.m === 'air' || b.m === 'loose') { b.vy -= GRAV * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; if (b.y < .15) { b.y = .15; b.vy = Math.abs(b.vy) > 1 ? -b.vy * .45 : 0; b.vx *= .7; b.vz *= .7; } if (Math.abs(b.z) > 66) { b.vz *= -.2; b.z = Math.sign(b.z) * 66; } if (Math.abs(b.x) > 24) { b.vx *= -.2; b.x = Math.sign(b.x) * 24; } } else if (b.m === 'held' && this.car >= 0) { const c = this.p[this.car]; b.x = c.x; b.z = c.z; b.y = 1; }
+    if (b.m === 'air' || b.m === 'loose') { b.vy -= GRAV * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; if (b.y < .16) this.bounce(b, dt); if (Math.abs(b.z) > 66) { b.vz *= -.2; b.z = Math.sign(b.z) * 66; } if (Math.abs(b.x) > 24) { b.vx *= -.2; b.x = Math.sign(b.x) * 24; } } else if (b.m === 'held' && this.car >= 0) { const c = this.p[this.car]; b.x = c.x; b.z = c.z; b.y = 1; }
     for (const p of this.p) {
-      if (p.eng >= 0) p.eng = -1; if (isDown(p) || p.act === ACT.CELE) { if ((p.act === ACT.TACKLED || p.act === ACT.DOWN) && p.at > 1.25 + p.slot * .07) setAct(p, ACT.GETUP); const k = Math.exp(-5 * dt); p.vx *= k; p.vz *= k; p.x += p.vx * dt; p.z += p.vz * dt; continue; }
-      let mx = 0, mz = 0; if (this.why === 'TOUCHDOWN' && this.car >= 0) { const c = this.p[this.car]; if (p.team === c.team && dist(p, c) > 1.8 + p.slot * .25 && el > .3) { const m = seek(p, c.x, c.z, true); mx = m.mx * .9; mz = m.mz * .9; } else if (p.team === c.team && el > 1.4 && !p.act) setAct(p, ACT.CELE); }
+      if (p.eng >= 0) p.eng = -1; if (p.act === ACT.CELE && this.why !== 'TOUCHDOWN' && p.at > 1.5) setAct(p, 0); if (isDown(p) || p.act === ACT.CELE) { if ((p.act === ACT.TACKLED || p.act === ACT.DOWN) && p.at > .75 + p.slot % 4 * .09) setAct(p, ACT.GETUP); const k = Math.exp(-5 * dt); p.vx *= k; p.vz *= k; p.x += p.vx * dt; p.z += p.vz * dt; continue; }
+      let mx = 0, mz = 0; const N = this.next, cheer = this.cheer && p.team === this.cheer.team;
+      // After the whistle: run it out, celebrate a big play, then head back for the next one.
+      if (this.why !== 'TOUCHDOWN' || this.car < 0 || p.team !== this.p[this.car].team) {
+        const out = .3 + p.slot * .06; if (el < out) { const v = hyp(p.vx, p.vz) || 1; mx = p.vx / v * .3; mz = p.vz / v * .3; }
+        else if (cheer && el < 2.3 + p.slot * .05 && dist(p, this.p[this.cheer.id]) < 12) { const c = this.p[this.cheer.id]; if (p === c || dist(p, c) < 1.6 + p.slot * .15) { setAct(p, ACT.CELE); continue; } const m = seek(p, c.x, c.z, false); mx = m.mx * .85; mz = m.mz * .85; }
+        else { const t = N && N.k === 'drive' ? N.team : this.off, z = N && N.z !== undefined ? N.z : this.los; this.huddle(p, t, z, dt, .8); p.x = clamp(p.x, -20, 20); p.z = clamp(p.z, -63, 63); continue; }
+      }
+      if (this.why === 'TOUCHDOWN' && this.car >= 0) { const c = this.p[this.car]; if (p.team === c.team && dist(p, c) > 1.8 + p.slot * .25 && el > .3) { const m = seek(p, c.x, c.z, true); mx = m.mx * .9; mz = m.mz * .9; } else if (p.team === c.team && el > 1.4 && !p.act) setAct(p, ACT.CELE); }
       move(p, mx, mz, false, dt); p.x = clamp(p.x, -20, 20); p.z = clamp(p.z, -63, 63);
     }
     this.separate(); this.animate(dt); if (this.pt <= 0) this.advance();

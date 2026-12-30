@@ -38,13 +38,13 @@ const input = new Input($('#view'), {
   },
   lob() { lobNext = !lobNext; }, charging(on) { if (match && role !== 'gone') match.command({ t: 'charge', on }); },
   aiming: () => !!match && (canThrow() || !!me && me.slot === 0 && V().phase === 'set' && V().off === me.team), look(a) { if (S.view !== 'broadcast') world.dir.turn(a); },
-  wantLock: () => !!match && !paused && screen === 'game' && !callUI && !match.replaying && !touch && !['over', 'half'].includes(V().phase), escaped() { if (screen === 'game' && !paused && match) togglePause(); }, away() { if (canThrow()) match.command({ t: 'away' }); },
+  wantLock: () => !!match && !paused && screen === 'game' && !callUI && !match.replaying && !touch && !['over', 'half'].includes(V().phase), escaped() { if (screen === 'game' && !paused && match) { togglePause(); escAt = performance.now(); } }, away() { if (canThrow()) match.command({ t: 'away' }); },
   click() { const v = V(); return v.phase === 'set' || v.phase === 'kickset' || offense() ? BTN.A : v.ball.m === 'air' ? BTN.A : BTN.B; },
   button(b) { // true when the press belongs to the menus or the kick meter rather than a player
     if (!match || paused || screen !== 'game') return true; if (match.replaying) { if (b === BTN.A) match.skip(); return true; } if (role === 'guest' && kicking()) { guestMeter(b); return true; } return false;
   },
   key(e, act) {
-    const c = e.code; if (listen) { listen(c); return true; } if (c === 'Escape' || c === 'KeyP' && !act) { if (screen === 'game' && !e.repeat) togglePause(); else if (paused && !e.repeat) togglePause(); else if (back) back(); return true; }
+    const c = e.code; if (listen) { listen(c); return true; } if (c === 'Escape' || c === 'KeyP' && !act) { if (c === 'Escape' && performance.now() - escAt < 400) return true; if (screen === 'game' && !e.repeat) togglePause(); else if (paused && !e.repeat) togglePause(); else if (back) back(); return true; }
     if (screen === 'game' && !paused) { if (callUI && callUI.key(e)) return true; if (act === 'camera' && !e.repeat) { const k = Object.keys(VIEWS); S.view = k[(k.indexOf(S.view) + 1) % k.length]; save(); applyDir(); toast('Camera: ' + VNAME[S.view]); return true; } if (act === 'audible' && !e.repeat && V().phase === 'set') { match.command({ t: 'audible' }); return true; } if (act === 'timeout' && !e.repeat) { match.command({ t: 'timeout' }); return true; } if (/^Arrow/.test(c)) return !!callUI && nav(c); return false; }
     if (/^Arrow/.test(c)) return nav(c); return screen !== 'game' || paused;
   },
@@ -164,12 +164,13 @@ function drawLobby() {
 
 /* ================= pause and result ================= */
 function togglePause() {
-  if (!match) return; paused = !paused; input.k = {}; if (!paused) { show(); if (endShown) result(); return; } closeCall(); const solo = role === ''; const b = (t, f) => el('button.row', { click: () => { sound.ui(); f(); } }, t);
+  if (!match) return; paused = !paused; input.k = {}; if (!paused) { if (H) H.called = -1; show(); if (endShown) result(); return; } closeCall(); const solo = role === ''; const b = (t, f) => el('button.row', { click: () => { sound.ui(); f(); } }, t);
   show(el('div.pause', {}, el('div.box', {}, el('h2', {}, solo ? 'Paused' : 'Menu'), solo ? null : el('p', { style: 'color:var(--dim);margin-bottom:8px' }, 'The match keeps going for everyone.'), b('Resume', togglePause), match.o?.practice ? b('Reset the ball', () => { match.command({ t: 'reset' }); togglePause(); }) : null, b('Settings', () => settings(reopen)), b('How to play', () => howto(reopen)), role === 'host' ? b('End match, back to room', backToRoom) : null, b(solo ? 'Quit to menu' : 'Leave room', quit))));
 }
 const reopen = () => { paused = false; togglePause(); };
 function backToRoom() { match = null; startDemo(); paused = false; lobby.seats = lobby.seats.filter(s => !s.gone); pushLobby(); }
-let endShown = false;
+let endShown = false; // one press of Escape both frees the mouse and arrives as a key: count it once
+var escAt = -1e9;
 function result() { const v = V(); if (!v.stats) return; endShown = true; closeCall(); const [a, b] = match.teams.map(i => TEAMS[i]); const w = v.score[0] === v.score[1] ? 'Tie game' : TEAMS[match.teams[v.score[0] > v.score[1] ? 0 : 1]].city + ' win'; show(el('div.full.solid', {}, el('div.page', {}, el('h2', {}, w), el('div.final', {}, el('div', {}, el('small', {}, a.name), String(v.score[0])), el('div', {}, el('small', {}, b.name), String(v.score[1]))), el('div.acts', {}, role === '' ? [el('button.btn.go', { click: solo }, 'Play again'), el('button.btn', { click: setup0 }, 'Change teams')] : role === 'host' ? el('button.btn.go', { click: backToRoom }, 'Back to the room') : el('p', {}, 'Waiting for the host…'), el('button.btn', { click: quit }, role ? 'Leave' : 'Main menu')), boxScore(v, match.rosters, match.teams)))); }
 const setup0 = () => { startDemo(); setup(); };
 

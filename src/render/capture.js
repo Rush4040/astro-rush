@@ -14,9 +14,9 @@ export class Capture {
     const t = p.at; this.load = c.pocket && p.act === A.NONE && p.ad === 1 ? Math.min(.42, this.load + dt) : 0;
     switch (p.act) {
       case A.TACKLED: return p.ad > 0 ? ['fallF', t * 1.25, ALL] : ['fallB', .1 + t * 1.15, ALL];
-      case A.DOWN: return m.back ? ['fallB', 9, ALL] : ['dive', 9, ALL];
+      case A.DOWN: return m.supine ? ['fallB', 9, ALL] : ['dive', 9, ALL];
       case A.DIVE: return ['dive', .02 + t * 1.6, ALL];
-      case A.GETUP: { const k = m.back ? 'upB' : 'upF'; return [k, (.12 + .88 * clamp(t / GETUP, 0, 1)) * CLIPS[k].n / 30, ALL]; }
+      case A.GETUP: { const k = m.supine ? 'upB' : 'upF'; return [k, (UPFROM[k] + (1 - UPFROM[k]) * clamp(t / GETUP, 0, 1)) * CLIPS[k].n / 30, ALL]; }
       case A.THROW: return ['throw', t < .2 ? lerp(.56, .83, clamp((t - .06) / .14, 0, 1)) : .83 + (t - .2) * 1.7, m.v > 2.5 ? UP : ALL];
       case A.SPIN: return ['spin', t * 1.45, ALL];
       case A.JUKE: return [p.ad > 0 ? 'jukeL' : 'jukeR', .05 + t * 1.7, ALL];
@@ -25,11 +25,11 @@ export class Capture {
   }
   // bones: [{ quaternion }], q(i): procedural quaternion already written into the bone in body terms
   apply(body, rootY, p, c, m, dt) {
-    if (p.act === A.TACKLED) m.back = p.ad <= 0; else if (p.act === A.DIVE) m.back = false; const s = this.pick(p, c, m, dt), key = s ? s[0] + s[2] : ''; if (key !== this.key) { this.key = key; for (let i = 0; i < 22; i++) this.from[i].copy(this.last[i]); this.fy = this.ly; this.fade = 0; } this.fade = Math.min(1, this.fade + dt / (p.act === A.THROW ? .06 : p.act === A.JUKE || p.act === A.TACKLED ? .09 : .17)); let y = rootY;
+    if (p.act === A.TACKLED) m.supine = p.ad <= 0; else if (p.act === A.DIVE) m.supine = false; const s = this.pick(p, c, m, dt), key = s ? s[0] + s[2] : ''; if (key !== this.key) { this.key = key; for (let i = 0; i < 22; i++) this.from[i].copy(this.last[i]); this.fy = this.ly; this.fade = 0; } this.fade = Math.min(1, this.fade + dt / (p.act === A.THROW ? .06 : p.act === A.JUKE || p.act === A.TACKLED ? .09 : p.act === A.GETUP ? .34 : m.wasUp ? .3 : .17)); m.wasUp = p.act === A.GETUP || m.wasUp && this.fade < 1; let y = rootY;
     if (s) { const C = CLIPS[s[0]], x = clamp(s[1] * C.fps, 0, C.n - 1), k = Math.floor(x), n = Math.min(C.n - 1, k + 1), u = x - k; for (let i = s[2] === UP ? 1 : 0; i < 22; i++) { if (s[2] === UP && i > 13) break; const a = C.o + (k * 22 + i) * 4, b = C.o + (n * 22 + i) * 4; q0.set(Q16[a], Q16[a + 1], Q16[a + 2], Q16[a + 3]).normalize(); q1.set(Q16[b], Q16[b + 1], Q16[b + 2], Q16[b + 3]).normalize(); body[i].copy(q0).slerp(q1, u); }
       if (s[2] === ALL) y = p.act === A.JUKE || p.act === A.SPIN || p.act === A.THROW ? rootY + (lerp(C.h[k], C.h[n], u) - 1) * .0 : lerp(C.h[k], C.h[n], u); }
     if (this.fade < 1) { const w = this.fade * this.fade * (3 - 2 * this.fade); for (let i = 0; i < 22; i++) body[i].copy(q0.copy(this.from[i]).slerp(body[i], w)); y = lerp(this.fy, y, w); }
     for (let i = 0; i < 22; i++) this.last[i].copy(body[i]); this.ly = y; this.free = !!s && s[2] === ALL && (p.act === A.JUKE || p.act === A.SPIN || p.act === A.THROW); return y;
   }
 }
-export const GETUP = 1.15;
+export const GETUP = 1.7, UPFROM = { upF: .07, upB: .27 }; // the recordings begin with a long lie-still
