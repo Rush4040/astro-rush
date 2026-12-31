@@ -2,13 +2,14 @@ import { clamp, dist, gauss, hyp, lerp, rnd, turn, wrap } from './math.js';
 import { charge, quality, reachable, scatter, slingRange } from './qb.js';
 import { ACT, BACK, BTN, DT, DUR, GOAL, GRAV, HW, PASS, accelOf, dirOf, facing, flightTime, free, isDown, kickBar, kickSwing, leadPoint, move, possTeam, seek, setAct, topSpeed } from './core.js';
 import { FORMATIONS, LINE, OFFENSE, byId } from './playbook.js';
-import { DIFF, callDefense, callOffense, leadOn, think } from './ai.js';
+import { DIFF, callDefense, callOffense, leadOn, leadsScreen, SCREEN, think } from './ai.js';
 import { TEAMS, buildRoster } from './teams.js';
 export { ACT, BTN, DT, dirOf } from './core.js';
 
 const RUNOFF = 9, CALL_TIME = 25, SNAP_TIME = 20;
 const newTeamStats = () => ({ pass: 0, comp: 0, att: 0, rush: 0, car: 0, sacks: 0, to: 0, fd: 0, big: 0, td: 0 });
 
+const KICKRUN = { kickoff: .98, fg: .66, xp: .66, punt: .72 }; // seconds from the first step to the foot meeting the ball
 export class Game {
   // opts: {seed, teams:[idx,idx], qlen seconds, diff 0..2, humans:[{team,name}], practice}
   constructor(o = {}) {
@@ -92,15 +93,15 @@ export class Game {
     const d = dirOf(this.off), o = 1 - this.off, back = type === 'punt' ? 11 : 6.5; this.live = { t: 0, kind: 'kick' };
     for (let s = 0; s < 7; s++) {
       const k = this.p[this.off * 7 + s], r = this.p[o * 7 + s]; k.r = k.R.o; r.r = r.R.d; k.rt = r.rt = k.as = r.as = null; k.lane = r.lane = k.lane0 = r.lane0 = undefined;
-      const kp = [[0, -back], [-3.4, -1.2], [type === 'punt' ? -12 : -5, -1], [type === 'punt' ? 12 : 5, -1], [0, -.8], [-1.7, -1], [1.7, -1]][s]; k.hx = clamp(this.bx + kp[0] * d, -17, 17); k.hz = this.los + kp[1] * d;
+      const kp = [type === 'punt' ? [0, -back - 1.3] : [1.05, -back - 1.5], /* room for his steps up to the ball */ [-3.4, -1.2], [type === 'punt' ? -12 : -5, -1], [type === 'punt' ? 12 : 5, -1], [0, -.8], [-1.7, -1], [1.7, -1]][s]; k.hx = clamp(this.bx + kp[0] * d, -17, 17); k.hz = this.los + kp[1] * d;
       const rp = type === 'punt' ? [[0, 40], [2, 6], [-12, 2], [12, 2], [0, 1], [-2, 1], [2, 1]][s] : [[0, 7], [3.4, 1.1], [-6, 1.1], [6, 1.1], [0, 1], [-1.9, 1], [1.9, 1]][s]; r.hx = clamp(this.bx + rp[0] * d, -17, 17); r.hz = clamp(this.los + rp[1] * d, -56, 56);
     }
     this.place(); this.startMeter(type, this.off);
   }
   place() { for (const p of this.p) { p.x = p.hx; p.z = p.hz; p.vx = p.vz = 0; p.face = dirOf(p.team) > 0 ? 0 : Math.PI; p.boost = this.isHuman(p.team) ? 1 : DIFF[this.diff].spd; this.reset(p); } this.car = -1; }
   startMeter(type, team) {
-    const k = this.p[team * 7], d = dirOf(team); this.phase = 'kickset'; this.pt = 14; this.kick = { type, team, stage: 0, aim: 0, t: 0, val: 0, pow: 0, acc: 0, onside: false, cpuT: 1 + rnd(this) * .6, dist: Math.abs(BACK * d - k.z) };
-    this.ball = { m: 'tee', x: k.x + (type === 'punt' ? 0 : .35 * d), y: type === 'punt' ? 1 : .2, z: type === 'kickoff' ? this.los : k.z + (type === 'punt' ? .4 : .9) * d, vx: 0, vy: 0, vz: 0, t: 0 };
+    const k = this.p[team * 7], d = dirOf(team); this.phase = 'kickset'; this.pt = 14; this.kick = { type, team, stage: 0, aim: 0, t: 0, val: 0, pow: 0, acc: 0, onside: false, cpuT: 1 + rnd(this) * .6, dist: Math.abs(BACK * d - k.z) - (type === 'fg' || type === 'xp' ? 1.5 : 0) };
+    this.ball = { m: 'tee', x: type === 'punt' ? k.x - .06 * d : type === 'kickoff' ? 0 : k.x - .7 * d, y: type === 'punt' ? 1.12 : .2, z: type === 'kickoff' ? this.los : k.z + (type === 'punt' ? .42 : 2.4) * d, vx: 0, vy: 0, vz: 0, t: 0 };
     for (const c of this.ctl) { this.assignControl(c, c.team === team ? 0 : type === 'kickoff' ? 1 : type === 'punt' ? 0 : 4); }
     this.emit('kickset', { type });
   }
@@ -113,7 +114,7 @@ export class Game {
     } else if (k.stage === 1) { k.val = kickBar(k.t); if (press && k.t > .12 || k.t > (k.remote ? 6 : 5)) { k.pow = clamp(k.val, .08, 1); k.acc = 0; this.launch(); } }
   }
   launch() {
-    const k = this.kick, d = dirOf(k.team), b = this.ball, p = this.p[k.team * 7]; k.stage = 3; k.t = 0; setAct(p, ACT.KICK);
+    const k = this.kick, d = dirOf(k.team), b = this.ball, p = this.p[k.team * 7]; k.stage = 3; k.t = 0; if (p.act) setAct(p, 0);
     const side = (k.aim * .28 + k.acc * (k.type === 'fg' || k.type === 'xp' ? .75 : .6)) * d; let R, T;
     if (k.type === 'kickoff') { R = k.onside ? 11.5 + k.pow * 4 : 30 + k.pow * 23; // a perfect one comes down near the 12 and hops on towards the 4
       T = k.onside ? .95 : 2.7 + k.pow * 1.1; }
@@ -226,7 +227,11 @@ export class Game {
     for (const p of this.p) { if (p.act >= 20) setAct(p, 0); p.hist = null; p.think = 0; } this.emit('snap', {});
   }
   ph_kickset(dt) { const c = this.ctl[this.captain(this.kick.team)]; for (const p of this.p) if (!p.act && p.slot >= 4 && this.kick.type !== 'kickoff') setAct(p, ACT.STANCE); this.animate(dt); const k = this.kick;
-    if (k.stage < 3) this.meter(c?.in); else { k.t += dt; const p = this.p[k.team * 7], b = this.ball, u = clamp(k.t / .42, 0, 1), d = dirOf(k.team); if (k.x0 === undefined) { k.x0 = p.x; k.z0 = p.z; } const gx = b.x - .3 * d, gz = b.z - .45 * d, nx = lerp(k.x0, gx, u), nz = lerp(k.z0, gz, u); p.vx = (nx - p.x) / dt; p.vz = (nz - p.z) / dt; p.x = nx; p.z = nz; if (k.t >= .42) { p.vx = 0; p.vz = 3 * d; this.kicked(); } } }
+    if (k.stage < 3) this.meter(c?.in); else { k.t += dt; const p = this.p[k.team * 7], b = this.ball, d = dirOf(k.team), punt = k.type === 'punt', T = KICKRUN[k.type] || .66, u = Math.pow(clamp(k.t / T, 0, 1), 1.35); if (k.x0 === undefined) { k.x0 = p.x; k.z0 = p.z; }
+      // He runs up, plants his left foot beside the ball and swings the right one through it. A punter walks into it and lets the ball drop onto his foot.
+      const gx = punt ? k.x0 : b.x + .17 * d, gz = punt ? k.z0 + 1.0 * d : b.z - .40 * d, nx = lerp(k.x0, gx, u), nz = lerp(k.z0, gz, u); p.vx = (nx - p.x) / dt; p.vz = (nz - p.z) / dt; p.x = nx; p.z = nz; if (!p.act && k.t >= T - .42) setAct(p, ACT.KICK);
+      if (punt) { const w = clamp((k.t - T + .24) / .24, 0, 1); b.x = p.x - .06 * d - .06 * d * w; b.z = p.z + (.42 + .33 * w) * d; b.y = 1.12 - .62 * w * w; }
+      if (k.t >= T) { p.vx = 0; p.vz = 3 * d; this.kicked(); } } }
 
   ph_live(dt) {
     const L = this.live, b = this.ball; L.t += dt; if (!this.conv && !this.practice && !(L.kind === 'kick' && b.kind === 'kick' && b.m === 'air')) this.clock = Math.max(0, this.clock - dt);
@@ -305,10 +310,11 @@ export class Game {
   engagements(dt) {
     const T = possTeam(this), c = this.car >= 0 ? this.p[this.car] : null, L = this.live, d = dirOf(T), run = L.ran || L.caught || L.turnover || L.kind === 'kick' || c && c.slot !== 0, called = L.kind === 'scrim' && byId[this.play]?.run && !L.turnover, hole = called && (!c || (c.z - this.los) * d < 3) ? this.lane : undefined;
     for (const b of this.p) {
+      if (b.eng >= 0 && b.slot >= 4 && L.t > SCREEN.go && L.t < 2.6 && leadsScreen(this, b) && this.p[b.eng].slot >= 4) { const q = this.p[b.eng]; this.unlink(b); q.imm = 1.2; b.imm = .4; continue; } // screen: let him by
       if (b.team !== T || b.id === this.car) { if (b.team === T && b.eng >= 0) this.unlink(b); continue; }
       if (b.eng < 0) {
         if (b.want < 0 || !free(b) || b.act || b.cd > 0) continue; let q = null, m = called && b.slot >= 4 && L.t < 1.1 ? 1.6 : 1.25;
-        for (const e of this.p) if (e.team !== T && e.eng < 0 && !isDown(e) && e.act !== ACT.LUNGE && e.imm <= 0 && !(called && b.slot === this.lead && L.t < 1.8 && e.slot !== 1 && leadOn(this))) { const r = dist(b, e); if (r < m && facing(b, e) > 0 && facing(e, b) > -.55) { m = r; q = e; } }
+        for (const e of this.p) if (e.team !== T && e.eng < 0 && !isDown(e) && e.act !== ACT.LUNGE && e.imm <= 0 && !(e.slot >= 4 && L.t > SCREEN.go && leadsScreen(this, b)) && !(called && b.slot === this.lead && L.t < 1.8 && e.slot !== 1 && leadOn(this))) { const r = dist(b, e); if (r < m && facing(b, e) > 0 && facing(e, b) > -.55) { m = r; q = e; } }
         if (!q || this.ball.m === 'loose') continue; b.eng = q.id; q.eng = b.id; b.engT = q.engT = 0; q.wx = q.wz = 0; setAct(b, 0); setAct(q, 0); this.emit('pads', {}); continue;
       }
       const q = this.p[b.eng]; b.engT += dt; q.engT += dt; const gap = dist(b, q); if (gap > 1.9 || isDown(q) || isDown(b) || this.ball.m === 'loose') { this.unlink(b); continue; }

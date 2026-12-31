@@ -63,6 +63,7 @@ function quarterback(g, p, human) {
   const L = g.live, d = dirOf(p.team), play = byId[g.play], deep = play.form === 'gun' || play.form === 'trips' || play.form === 'bunch' || play.form === 'empty' ? 6.6 : 7.4;
   const rush = g.p.filter(q => q.team !== p.team && q.eng < 0 && !isDown(q)); const near = nearest(rush, p), nd = near ? dist(near, p) : 99;
   let tx = g.bx, tz = g.los - deep * d;
+  if (play.screen) tz = g.los - 7.6 * d;
   if (play.pa && L.t < 1.05) { tx = g.bx + .8 * g.flip * d; tz = g.los - 5.2 * d; }
   const m = seek(p, tx, tz, L.t < .9, 1.2); m.fx = p.x; m.fz = p.z + d * 10;
   if (human) return m;
@@ -73,9 +74,10 @@ function quarterback(g, p, human) {
     if ((g.los - p.z) * d < 1 || rnd(g) < .004) { /* commit */ }
     const r = runLane(g, p); if ((g.los - p.z) * d > 1.2 && rnd(g) < .06) { const o = best(g, p, play); if (o && o.m > .15) return throwTo(o, m); } return r;
   }
-  const free1 = near && nd < 6.5 && (near.z - g.los) * d < .8, min = (free1 ? .7 : play.pa ? 1.45 : play.screen ? 1.0 : .95) + (g.ctl.length ? .3 : 0);
+  const free1 = near && nd < 6.5 && (near.z - g.los) * d < .8, min = (play.screen ? 1.2 : free1 ? .7 : play.pa ? 1.45 : .95) + (g.ctl.length ? .3 : 0);
   if (L.t > min && p.think <= 0) {
     p.think = .1 + .06 * k.read; const o = best(g, p, play, free1 ? .7 : 0); if (!o) { if (nd < 2 && L.t > 1.3 && rnd(g) < .3) p.scram = true; return m; }
+    if (play.screen && o.id === p.team * 7 + 1 && o.m > -.45) return throwTo(o, m);
     const hot = free1, late = smooth(1.3, 3.1, L.t), need = .26 - late * .5 - (pressure ? .16 : 0) - (hot ? .2 : 0) + gauss(g) * .1 * k.read;
     if (o.m > need) return throwTo(o, m);
     if (nd < 2.9 && L.t > 1 || L.t > 3.8) {
@@ -124,6 +126,17 @@ function blockMove(g, p, aim) {
   p.want = t.id;
   const hole = byId[g.play]?.run && g.live.kind === 'scrim' && g.lane !== undefined && !g.live.turnover && (!c || (c.z - g.los) * d < 0), k = aim === 'pass' ? .9 : .5, gx = hole ? (g.lane + (c ? c.x : g.bx)) / 2 : c ? c.x : g.bx, gz = hole ? g.los - 2.5 * d : c ? c.z : g.los - 7 * d, ex = t.x + t.vx * .18, ez = t.z + t.vz * .18, dx = gx - ex, dz = gz - ez, n = hyp(dx, dz) || 1;
   const m = seek(p, ex + dx / n * k, ez + dz / n * k, aim !== 'pass' || dist(p, t) > 3, aim === 'pass' ? .8 : 0); if (aim === 'pass') { m.fx = t.x; m.fz = t.z; } return m;
+}
+
+/* ---------- screens ---------- */
+// The center and the near guard hold their men for a beat, let them go, and get out in front of the back.
+export const SCREEN = { go: .78, back: .55, read: .2 };
+export const leadsScreen = (g, p) => g.live.kind === 'scrim' && !!byId[g.play]?.screen && !g.live.turnover && p.team === g.off && (p.slot === 4 || p.slot === (g.flip > 0 ? 6 : 5));
+function screenMove(g, p) {
+  const d = dirOf(p.team), rb = g.p[p.team * 7 + 1], s = g.flip * d, near = p.slot !== 4, c = g.car === rb.id ? rb : null, foes = g.p.filter(q => q.team !== p.team && q.slot < 4 && !isDown(q) && q.eng < 0 && (q.z - rb.z) * d > -.5 && !g.p.some(m => m.team === p.team && m !== p && m.slot >= 4 && m.bt === q.id));
+  let t = null, m = 1e9; for (const q of foes) { const e = dist(q, rb) + dist(q, p) * .5; if (e < m) { m = e; t = q; } }
+  if (!t || dist(t, p) > (c ? 11 : 4.5)) { p.bt = -1; return c ? seek(p, c.x + (near ? 1.4 : -1.4) * s, c.z + 5 * d, true) : seek(p, g.bx + (near ? 6.2 : 3.9) * s, g.los + (near ? 1 : .6) * d, true, .8); }
+  p.bt = p.want = t.id; const ex = t.x + t.vx * .2, ez = t.z + t.vz * .2, dx = rb.x - ex, dz = rb.z - ez, n = hyp(dx, dz) || 1; return seek(p, ex + dx / n * .5, ez + dz / n * .5, true, 0);
 }
 
 /* ---------- pursuit ---------- */
@@ -206,6 +219,7 @@ export function think(g, p, human) {
   if (b.m === 'air') return airborne(g, p, b);
   const poss = possTeam(g);
   if (p.team === poss) {
+    if (L.caught && leadsScreen(g, p)) return screenMove(g, p);
     if (L.kind === 'kick' || L.turnover || L.caught) return blockMove(g, p, 'run');
     const pl = byId[g.play], handed = L.ran;
     if (pl.run) {
@@ -214,9 +228,10 @@ export function think(g, p, human) {
       if (p.slot < 4 && L.t < .5 && !handed && !(p.slot === 2 && pl.form === 'iform')) return routeMove({ ...p, rt: { p: [[p.hx, g.los + 5 * d]], i: 0, end:'go', s:[p.x, p.z], d } });
       return blockMove(g, p, 'run');
     }
-    if (p.slot >= 4 || !p.rt) { if (pl.screen && p.slot > 4 && L.t > 1.1) { return blockMove(g, p, 'run'); } return blockMove(g, p, c && (c.z - g.los) * d > .5 ? 'run' : 'pass'); }
+    if (p.slot >= 4 || !p.rt) { if (leadsScreen(g, p) && L.t > SCREEN.go) return screenMove(g, p); return blockMove(g, p, c && (c.z - g.los) * d > .5 ? 'run' : 'pass'); }
     if (c && c.slot === 0 && (c.z - g.los) * d > 0) return blockMove(g, p, 'run');
     if (c && c.scram && p.rt.i >= p.rt.p.length) return seek(p, clamp(p.x + (c.x - p.x) * .3, -15, 15), g.los + d * (6 + p.slot * 3), true);
+    if (pl.screen && p.slot === 1 && L.t < SCREEN.back) { const m = seek(p, g.bx + 1.9 * g.flip * d, g.los - 4.4 * d, false, .3); m.fx = p.x; m.fz = p.z + d * 9; return m; } // show block, then slip out
     const m = routeMove(p); if (m.sit) { const q = g.p[g.off * 7]; m.fx = q.x; m.fz = q.z; } return m;
   }
   // defense
@@ -246,9 +261,9 @@ function airborne(g, p, b) {
   }
   // Passes: attack the point where the ball comes down into reach, not where it is now.
   const off = p.team === b.team, tgt = b.to === p.id;
-  if (off && !tgt) { if (p.slot >= 4 || !p.rt) return blockMove(g, p, 'pass'); if (dist(p, { x:b.tx, z:b.tz }) > 7) return b.t < .35 ? routeMove(p) : blockMove(g, p, 'run'); }
+  if (off && !tgt) { if (leadsScreen(g, p)) return screenMove(g, p); if (p.slot >= 4 || !p.rt) return blockMove(g, p, 'pass'); if (dist(p, { x:b.tx, z:b.tz }) > 7) return b.t < .35 ? routeMove(p) : blockMove(g, p, 'run'); }
   if (!off) {
-    if (p.aware === undefined) p.aware = g.cpu(p.team).react * (1.7 - p.r.cov / 100) * (p.slot >= 4 ? 2 : 1) * (.7 + rnd(g) * .6);
+    if (p.aware === undefined) p.aware = g.cpu(p.team).react * (1.7 - p.r.cov / 100) * (p.slot >= 4 ? 2 : 1) * (.7 + rnd(g) * .6) * (byId[g.play]?.screen ? SCREEN.read : 1);
     if (b.t < p.aware) { if (p.slot >= 4) return seek(p, p.x + p.vx, p.z + p.vz, false); const a = p.as; return a && a.t === 'man' ? trail(g, p, g.p[(1 - p.team) * 7 + a.m], dirOf(1 - p.team), .2) : { mx: p.vx / 9, mz: p.vz / 9, sp: true }; }
   }
   const left = Math.max(0, b.T - b.t); let x = b.tx, z = b.tz;

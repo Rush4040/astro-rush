@@ -35,7 +35,7 @@ export const OFFENSE = [
   { id:'pawheel', name:'Wheel',         cat:'Deep', form:'gun',     tip:'The back leaks out and up the sideline.',           r:{1:go([6,1.5],[11,5],[11.5,32]),2:go([0,12],[12,14]),3:go([0,4],[-10,11])}, read:[1,3,2] },
   { id:'pa',      name:'PA Bomb',       cat:'Deep', form:'iform', pa:true, tip:'Fake the handoff, then launch it.',          r:{1:block,2:go([0,8],[8,14],[18,16]),3:go([0,12],[-6,32])}, read:[3,2,1] },
   // Screens
-  { id:'screen',  name:'RB Screen',     cat:'Quick', form:'gun', screen:true, tip:'Let the rush come, dump it over the top.', r:{1:sit([1,.5],[5.5,1.2]),2:go([0,14],[0,30]),3:go([0,12],[-3,28])}, read:[1,2,3] },
+  { id:'screen',  name:'RB Screen',     cat:'Quick', form:'gun', screen:true, tip:'Let the rush come, dump it over the top.', r:{1:sit([1.6,.9],[3.6,1.3]),2:go([0,14],[0,30]),3:go([0,12],[-3,28])}, read:[1,2,3] },
   // Runs: `lane` is where the back aims at the line, `at` is handoff time.
   { id:'dive',    name:'HB Dive',       cat:'Run', form:'single', run:true, lane:.8,  at:.55, lead:5, tip:'Straight ahead. Reliable short yardage.' },
   { id:'power',   name:'Power',         cat:'Run', form:'iform',  run:true, lane:-4.9,at:.55, pull:6, lead:6, tip:'A guard pulls to lead you off tackle.' },
