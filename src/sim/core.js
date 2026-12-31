@@ -1,4 +1,4 @@
-import { clamp, hyp, dist, turn, wrap } from './math.js';
+import { clamp, hyp, dist, smooth, turn, wrap } from './math.js';
 export const DT = 1 / 60, HW = 18, GOAL = 50, BACK = 60, GRAV = 10.7;
 export const ACT = { NONE:0, THROW:1, CATCH:2, JUMP:3, DIVE:4, JUKE:5, SPIN:6, STIFF:7, TRUCK:8, HURDLE:9, LUNGE:10, TACKLED:11, STUMBLE:12, SHED:13, KICK:14, DOWN:15, GETUP:16, SWAT:17, CELE:18, HAND:19, STANCE:20, READY:21, CENTER:22 };
 export const DUR = { 1:.6, 2:.45, 3:.66, 4:.46, 5:.36, 6:.5, 7:.55, 8:.5, 9:.6, 10:.42, 12:.8, 13:.34, 14:.7, 15:.7, 16:1.7, 17:.5, 19:.3 };
@@ -69,6 +69,15 @@ export function leadPoint(from, rec, type) {
   let q = { x: rec.x, z: rec.z }, T = .3;
   for (let i = 0; i < 4; i++) { T = flightTime(dist(from, q), type); q = predict(rec, T + .1); }
   return { x: q.x, z: q.z, T };
+}
+// Help for a hand-aimed throw. Pointing at a runner, or at the grass he is about to cover, means "throw it to him", so the ball
+// goes most of the way to where he will be. The circle drawn on the field uses this same sum, so what you see is where it lands.
+export function helped(from, recs, x, z, type) {
+  let best = 1e9, to = -1, k = 0, P = null; for (const q of recs) {
+    const L = leadPoint(from, q, type), dx = L.x - q.x, dz = L.z - q.z, n = dx * dx + dz * dz, u = n > .01 ? clamp(((x - q.x) * dx + (z - q.z) * dz) / n, 0, 1) : 0;
+    const e = hyp(q.x + dx * u - x, q.z + dz * u - z), l = hyp(L.x - x, L.z - z); if (e < best) { best = e; to = q.id; P = L; k = Math.max(.85 * (1 - smooth(.9, 2.6, e)), .5 * (1 - smooth(1.2, 3.8, l))); }
+  }
+  return P && k > 0 ? { x: x + (P.x - x) * k, z: z + (P.z - z) * k, to } : { x, z, to: -1 };
 }
 export const timeTo = (p, x, z, reach = 1) => Math.max(0, hyp(x - p.x - p.vx * .15, z - p.z - p.vz * .15) - reach) / topSpeed(p);
 // Where a pursuer should run to meet a moving target.

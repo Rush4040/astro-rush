@@ -12,7 +12,7 @@ export class Input {
     addEventListener('blur', () => { this.k = {}; this.cancel(); this.stick.x = this.stick.y = 0; });
     cv.addEventListener('pointermove', e => this.moved(e)); cv.addEventListener('contextmenu', e => e.preventDefault());
     cv.addEventListener('pointerdown', e => {
-      if (e.pointerType !== 'mouse') { if (this.style !== 'num' && h.canThrow() && !this.chg) { this.device = 'touch'; this.point(e); this.begin({ id: e.pointerId, tp: true }); cv.setPointerCapture?.(e.pointerId); } return; }
+      if (e.pointerType !== 'mouse') { if (this.style !== 'num' && h.canThrow() && !this.chg) this.touchThrow(e); return; }
       this.device = 'kb'; if (!this.locked) this.point(e); if (this.capture && h.wantLock() && !this.locked) this.lock();
       if (e.button === 0) { if (h.canThrow()) this.begin({ mouse: true }); else { const m = h.click(); if (m > 0) this.press(m); else if (!m && this.map.Mouse0 && !h.key({ code: 'Mouse0', repeat: false }, this.map.Mouse0)) this.down(this.map.Mouse0); } return; }
       if (e.button === 2 && h.canThrow()) { if (this.chg?.mouse) this.cancel(); else h.lob(); return; } const act = this.map['Mouse' + e.button]; if (act && !h.key({ code: 'Mouse' + e.button, repeat: false }, act)) this.down(act); e.preventDefault();
@@ -27,7 +27,9 @@ export class Input {
   lock() { try { const r = this.cv.requestPointerLock?.(); r?.catch?.(() => { this.wasLocked = false; }); } catch { this.wasLocked = false; } }
   release() { if (this.locked) { this.letGo = true; document.exitPointerLock(); } }
   sync() { const w = this.capture && this.h.wantLock(); if (!w) this.release(); else if (!this.locked && this.wasLocked && !this.letGo && document.hasFocus()) { this.wasLocked = false; this.lock(); } }
-  point(e) { this.mouse.x = e.clientX; this.mouse.y = e.clientY - (e.pointerType !== 'mouse' && this.style === 'hold' ? 64 : 0); this.mouse.on = e.pointerType === 'mouse'; }
+  // A finger pressed right on a man throws to him. Anywhere else the aim sits above the finger, so the thumb never hides it.
+  touchThrow(e) { this.device = 'touch'; this.lift = this.h.near(e.clientX, e.clientY) < 46 ? 0 : 64; this.point(e); this.begin({ id: e.pointerId, tp: true }); this.cv.setPointerCapture?.(e.pointerId); }
+  point(e) { this.mouse.x = e.clientX; this.mouse.y = e.clientY - (e.pointerType !== 'mouse' && this.style === 'hold' ? this.lift ?? 64 : 0); this.mouse.on = e.pointerType === 'mouse'; }
   moved(e) {
     const c = this.chg; if (e.pointerType !== 'mouse' && c?.id !== e.pointerId) return; const dx = this.locked ? e.movementX || 0 : e.clientX - (this.lx ?? e.clientX), dy = this.locked ? e.movementY || 0 : e.clientY - (this.ly ?? e.clientY); this.lx = e.clientX; this.ly = e.clientY;
     if (c?.sling) { const s = this.locked ? this.sens.aim : 1; c.dx += dx * s; c.dy += dy * s; return; } if (!this.locked) { this.point(e); return; }

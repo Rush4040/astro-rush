@@ -1,6 +1,6 @@
 import { clamp, dist, gauss, hyp, lerp, rnd, turn, wrap } from './math.js';
 import { charge, quality, reachable, scatter, slingRange } from './qb.js';
-import { ACT, BACK, BTN, DT, DUR, GOAL, GRAV, HW, PASS, accelOf, dirOf, facing, flightTime, free, isDown, kickBar, kickSwing, leadPoint, move, possTeam, seek, setAct, topSpeed } from './core.js';
+import { ACT, BACK, BTN, DT, DUR, GOAL, GRAV, HW, PASS, accelOf, dirOf, facing, flightTime, free, helped, isDown, kickBar, kickSwing, leadPoint, move, possTeam, seek, setAct, topSpeed } from './core.js';
 import { FORMATIONS, LINE, OFFENSE, byId } from './playbook.js';
 import { DIFF, callDefense, callOffense, leadOn, leadsScreen, SCREEN, think } from './ai.js';
 import { TEAMS, buildRoster } from './teams.js';
@@ -157,10 +157,10 @@ export class Game {
       const elig = [1, 2, 3].map(s => this.p[p.team * 7 + s]).filter(r => !isDown(r)); let r = elig.find(r => r.id === m.to);
       if (Number.isFinite(m.hold) || m.sling) { // hand-aimed: receivers react to the throw, the throw never bends towards them
         if (m.sling) { const n = hyp(m.ax, m.az), R = slingRange(clamp(m.pow, 0, 1.2)); if (!(n > .01) || !Number.isFinite(R)) return; x = p.x + m.ax / n * R; z = p.z + m.az / n * R; type = m.type === 'lob' ? 'lob' : 'bullet'; }
-        else { if (!Number.isFinite(m.x) || !Number.isFinite(m.z)) return; x = m.x; z = m.z; type = charge(m.hold).type; }
+        else { if (!Number.isFinite(m.x) || !Number.isFinite(m.z)) return; x = m.x; z = m.z; type = m.type === 'lob' ? 'lob' : charge(m.hold).type; }
         ({ x, z } = reachable(p, x, z)); aim = { held: clamp(Number(m.hold) || 0, 0, .8) }; let best = 12; const T = flightTime(hyp(x - p.x, z - p.z), type) + .2;
         for (const q of elig) { const e = hyp(q.x + q.vx * T * .8 - x, q.z + q.vz * T * .8 - z); if (e < best) { best = e; to = q.id; } }
-        if (!m.sling && to >= 0) { const L = leadPoint(p, this.p[to], type), e = hyp(L.x - x, L.z - z); if (e < 3.2) { const k = .5 * (1 - e / 3.2 * .5); x = lerp(x, L.x, k); z = lerp(z, L.z, k); } } // a throw that is nearly right is helped the rest of the way
+        if (!m.sling) { const H = helped(p, elig, x, z, type); x = H.x; z = H.z; if (H.to >= 0) to = H.to; } // a throw that is nearly right is helped the rest of the way
       }
       else if (r) { const L = leadPoint(p, r, type); x = L.x + clamp(m.lx || 0, -1, 1) * 2.4; z = L.z + clamp(m.lz || 0, -1, 1) * 2.8; to = r.id; }
       else if (Number.isFinite(m.x) && Number.isFinite(m.z)) {
@@ -258,11 +258,14 @@ export class Game {
     const c = this.ctl.find(c => c.pid === p.id && !c.gone), carrier = this.car === p.id, pl = byId[this.play], scripted = this.live.kind === 'scrim' && pl?.run && !this.live.ran && p.team === this.off;
     const human = c && c.in && !scripted && (c.idle < (carrier ? 1e9 : p.team === possTeam(this) && !this.live.thrown ? .25 : .7)); // hands off = the player keeps doing his job
     const m = human && !(carrier && c.idle > .9 && p.slot === 0 && !this.live.ran && !this.live.caught && this.live.t < 1.6) ? { mx: c.in.mx, mz: c.in.mz, sp: c.in.sp, btn: c.in.a } : think(this, p, !!c);
-    if (c && c.in && c.in.a) m.btn = c.in.a; if (human && carrier && p.slot === 0 && this.live.kind === 'scrim' && !this.live.ran && !m.sp && !this.live.turnover && !this.live.caught) { m.fx = p.x + m.mx * 2; m.fz = p.z + 12 * dirOf(p.team); }
+    // A press is remembered for a moment, so one made while the last move is finishing, or just before the hand-off, still counts. Until the hand-off the quarterback himself takes no orders: a double click on the snap must not send him to the ground.
+    if (c && c.in) { const role = scripted || carrier ? 'ball' : p.team === possTeam(this) ? 'block' : 'def'; if (c.in.a) { c.buf = c.in.a & ~(scripted ? BTN.D : 0) & ~(role === 'ball' ? 0 : BTN.Q); c.bufT = .45; c.bufR = role; m.btn = c.in.a; } else if (c.buf && c.bufR === role && (c.bufT -= dt) > 0) m.btn = c.buf; else c.buf = 0; if (scripted && p.slot === 0) m.btn = 0; }
+    const act0 = p.act, cd0 = p.cd, used = () => { if (c && (p.act !== act0 || p.cd > cd0)) c.buf = 0; };
+    if (human && carrier && p.slot === 0 && this.live.kind === 'scrim' && !this.live.ran && !m.sp && !this.live.turnover && !this.live.caught) { m.fx = p.x + m.mx * 2; m.fz = p.z + 12 * dirOf(p.team); }
     if (m.cmd) { if (m.cmd.t === 'kneel') { this.endPlay('Touchback', { touchback: 1 }); return; } if (!c) this.throwPass(p.id, m.cmd); }
     if (human) { p.want = p.team === possTeam(this) && !carrier && this.ball.m === 'held' ? this.nearFoe(p, 1.5) : -1; if (this.ball.m === 'air' && p.team !== this.ball.team || p.team !== possTeam(this)) p.wantDir = [m.mx, m.mz]; }
-    if (p.eng >= 0) { p.wx = m.mx; p.wz = m.mz; if (m.btn && c) this.button(p, m, true); return; }
-    if (m.btn & BTN.J && !carrier) m.btn = m.btn & ~BTN.J | BTN.B; if (m.btn) this.button(p, m, !!c);
+    if (p.eng >= 0) { p.wx = m.mx; p.wz = m.mz; if (m.btn && c) { this.button(p, m, true); used(); } return; }
+    if (m.btn & BTN.J && !carrier) m.btn = m.btn & ~BTN.J | BTN.B; if (m.btn) { this.button(p, m, !!c); used(); }
     if (isDown(p)) return;
     if (p.act === ACT.THROW) { m.mx *= .35; m.mz *= .35; m.sp = false; m.fx = p.throw ? p.throw.x : m.fx; m.fz = p.throw ? p.throw.z : m.fz; }
     if (p.act === ACT.JUKE || p.act === ACT.LUNGE) { m.mx *= .25; m.mz *= .25; const n = hyp(p.vx, p.vz) || 1; m.mx += p.vx / n * .8; m.mz += p.vz / n * .8; }
@@ -280,7 +283,7 @@ export class Game {
     if (p.eng >= 0) { if (a & (BTN.B | BTN.A) && p.team !== possTeam(this) && p.cd <= 0) { p.cd = .55; const o = this.p[p.eng]; if (rnd(this) < .17 + (p.r.str - o.r.blk) * .008 + p.engT * .08) this.shed(o, p); else this.emit('pads', {}); } return; }
     if (carrier) {
       if (L.kind === 'scrim' && p.slot === 0 && p.team === this.off && !L.ran && !L.caught && (p.z - this.los) * dirOf(p.team) < 0 && !(a & (BTN.B | BTN.D))) return; p.chg = 0;
-      if (p.act || p.cd > 0) return; const tired = p.st < 12; let v = hyp(p.vx, p.vz);
+      if (p.act && !(human && p.act === ACT.CATCH && p.at > .13) || p.cd > 0) return; /* once the ball is in his hands a person can go straight into a move */ const tired = p.st < 12; let v = hyp(p.vx, p.vz);
       if (a & BTN.D) { const n = v || 1, d = v > 1 ? [p.vx / n, p.vz / n] : [Math.sin(p.face), Math.cos(p.face)]; setAct(p, ACT.DIVE); p.vx = d[0] * Math.max(6, v * .95); p.vz = d[1] * Math.max(6, v * .95); this.emit('dive', { pid: p.id }); return; }
       if (tired) return;
       if (a & BTN.J || a & BTN.A && !human) { const fx = Math.sin(p.face), fz = Math.cos(p.face); let s = m.mx * fz - m.mz * fx; if (Math.abs(s) < .25) { const q = this.nearFoe(p, 5); s = q >= 0 ? -((this.p[q].x - p.x) * fz - (this.p[q].z - p.z) * fx) : 1; } s = s >= 0 ? 1 : -1; v = Math.max(v, 3); setAct(p, ACT.JUKE, s); p.vx = fx * v * .6 + fz * s * 5.2; p.slow = .4; p.vz = fz * v * .6 - fx * s * 5.2; p.cd = 1; p.st -= 16; }
@@ -499,7 +502,7 @@ export class Game {
     if (this.down >= 4) { this.say('TURNOVER ON DOWNS'); this.emit('turnover', { team: 1 - this.off }); this.runoff = 0; return { k: 'drive', team: 1 - this.off, z: spot, tod: 1 }; } return { k: 'down', z: spot, down: this.down + 1 };
   }
   ph_dead(dt) {
-    this.pt -= dt; const el = this.deadT - this.pt; if (el > .8) this.tickRunoff(dt); const b = this.ball;
+    this.pt -= dt; const el = this.deadT - this.pt; if (el > (this.why === 'TOUCHDOWN' ? 2 : .9) && this.pt > .05 && this.ctl.filter(c => !c.gone).length === 1 && this.ctl.some(c => c.in && c.in.a & BTN.A)) this.pt = .05; /* playing alone: on to the next play */ if (el > .8) this.tickRunoff(dt); const b = this.ball;
     if (b.m === 'air' || b.m === 'loose') { b.vy -= GRAV * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; if (b.y < .16) this.bounce(b, dt); if (Math.abs(b.z) > 66) { b.vz *= -.2; b.z = Math.sign(b.z) * 66; } if (Math.abs(b.x) > 24) { b.vx *= -.2; b.x = Math.sign(b.x) * 24; } } else if (b.m === 'held' && this.car >= 0) { const c = this.p[this.car]; b.x = c.x; b.z = c.z; b.y = 1; }
     if (b.m === 'held' && this.car >= 0) { const c = this.p[this.car]; if (c.act === ACT.CELE || this.why === 'TOUCHDOWN' && el > 1.3) { b.m = 'loose'; b.x = c.x + Math.sin(c.face) * .7; b.z = c.z + Math.cos(c.face) * .7; b.y = 1.6; b.vx = Math.sin(c.face) * 1.2; b.vz = Math.cos(c.face) * 1.2; b.vy = -9; this.emit('bounce', {}); } } // spike it: hands are free to celebrate
     for (const p of this.p) {
