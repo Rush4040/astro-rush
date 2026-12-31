@@ -82,7 +82,10 @@ export class Motion {
       case A.CENTER: { const b = Math.sin(c.time * 1.8 + 2), h = Math.sin(c.time * .7) * .6 + Math.sin(c.time * 1.6) * .4; trunk(x, 26 + b * 1.4); set(x, HEAD, -22 - b, h * 20); set(x, PEL, 14, 0, 0); armL(x, 58, 0, 20, 26); armR(x, 58, 0, 20, 26); legL(x, 40, 54, 10); legR(x, 40, 54, 10); up(); lo(); pel(); break; }
       case A.THROW: { const w = key(t, [0, 0], [.13, 1], [.2, 1.55], [.27, 2.2], [.42, 2.6]); // cock, whip, follow through
         const tw = key(w, [0, -14], [1, -46], [1.55, 8], [2.2, 40], [2.6, 30]); trunk(x, key(w, [0, 4], [1, -8], [2.2, 20], [2.6, 14]), tw, key(w, [0, 0], [1.5, 10], [2.6, 0])); set(x, HEAD, 0, -tw * .8);
-        armR(x, key(w, [0, 30], [1, -6], [1.55, 116], [2.2, 92], [2.6, 40]), key(w, [0, 24], [1, 96], [1.55, 44], [2.2, 14], [2.6, 0]), key(w, [0, 30], [1, -66], [1.55, 0], [2.6, 30]), key(w, [0, 106], [1, 102], [1.55, 52], [2.2, 12], [2.6, 34]), key(w, [1, 20], [2.2, -45], [2.6, 0])); armL(x, key(w, [0, 40], [1, 74], [2.2, 10]), key(w, [0, 8], [1, 28], [2.2, 18]), 26, key(w, [0, 90], [1, 24], [2.2, 90])); legL(x, key(w, [0, 10], [1, 34], [2.2, 22]), key(w, [0, 20], [1, 22], [2.2, 34]), 4); legR(x, key(w, [0, 6], [1, -10], [2.2, -20]), key(w, [0, 24], [1, 26], [2.2, 30]), 4, key(w, [1, 0], [2.2, 24])); up(); lo(.75 * (1 - smooth(3, 7, this.v))); break; }
+        armR(x, key(w, [0, 30], [1, -6], [1.55, 116], [2.2, 92], [2.6, 40]), key(w, [0, 24], [1, 96], [1.55, 44], [2.2, 14], [2.6, 0]), key(w, [0, 30], [1, -66], [1.55, 0], [2.6, 30]), key(w, [0, 106], [1, 102], [1.55, 52], [2.2, 12], [2.6, 34]), key(w, [1, 20], [2.2, -45], [2.6, 0])); armL(x, key(w, [0, 40], [1, 74], [2.2, 10]), key(w, [0, 8], [1, 28], [2.2, 18]), 26, key(w, [0, 90], [1, 24], [2.2, 90])); const pl = 1 - smooth(2.2, 4.5, this.v); if (pl > 0) { // feet set: turn sideways, step at the target with the left, drive off the right toe, finish over the front leg
+          const q = this.q0 ||= [0, 0, 0]; q[0] = o[0]; q[1] = o[1]; q[2] = o[2]; const py = key(w, [0, -8], [1, -40], [1.55, -6], [2.2, 20], [2.6, 12]), pp = key(w, [0, 2], [1, -5], [1.55, 7], [2.2, 17], [2.6, 9]); o[0] = x[0] = lerp(q[0], pp, pl); o[1] = lerp(q[1], py, pl); o[2] = lerp(q[2], 0, pl);
+          const lf = key(w, [0, 14], [.55, 34], [1, 32], [1.55, 36], [2.2, 38], [2.6, 24]), lk = key(w, [0, 24], [.55, 46], [1, 16], [1.55, 24], [2.2, 34], [2.6, 34]), rf = key(w, [0, 8], [1, 0], [1.55, -18], [2.2, -20], [2.6, 2]), rk = key(w, [0, 26], [1, 34], [1.55, 28], [2.2, 40], [2.6, 30]);
+          legL(x, lf, lk, key(w, [0, 8], [1, 24], [1.55, 8], [2.2, 0], [2.6, 5])); legR(x, rf, rk, key(w, [0, 8], [1, 12], [1.55, 8], [2.2, 4]), rf - rk - x[0] + key(w, [0, 0], [1, 6], [1.55, 34], [2.2, 52], [2.6, 12])); lo(pl); } up(); break; }
       case A.CATCH: { const w = 1 - smooth(.16, .42, t); if (w > 0) { this.hands(x, p.ad ? .9 : clamp(this.rh ?? 0, -.5, .8), (this.rs || 0) * .6); const pull = smooth(.02, .3, t); add(x, FAL, -70 * pull); add(x, FAR, -70 * pull); add(x, UAL, 40 * pull); add(x, UAR, 40 * pull); up(w); } break; }
       case A.JUMP: { const u = t / .66; this.hands(x, .95, (this.rs || 0) * .5); legL(x, key(u, [0, 30], [.25, -6], [.7, 14], [1, 34]), key(u, [0, 50], [.25, 34], [.7, 30], [1, 52]), 4, 20); legR(x, key(u, [0, 30], [.25, 34], [.7, 18], [1, 34]), key(u, [0, 50], [.25, 72], [.7, 40], [1, 52]), 4, 20); up(smooth(0, .15, u) * (1 - smooth(.85, 1, u))); lo(.9); break; }
       case A.SWAT: { const u = t / .5; trunk(x, 2, 20); armR(x, key(u, [0, 60], [.3, 170], [.7, 90], [1, 30]), 8, 0, key(u, [0, 60], [.3, 10], [1, 40]), key(u, [.2, 40], [.6, -50])); up(1 - smooth(.7, 1, u)); break; }
@@ -106,10 +109,13 @@ export class Motion {
 }
 export function spinYaw(p) { return p.act === ACT.SPIN ? p.ad * smooth(0, 1, clamp(p.at / .5, 0, 1)) * Math.PI * 2 : 0; }
 
-// Relaxed standing poses for the bench.
+// Relaxed standing poses for the bench. Weight on one leg, never square and stiff; REST says where the wrists go (left, height, forward).
+export const REST = {
+  hips: [[.235, 1.03, .02], [-.235, 1.03, .02], 'hip'], folded: [[-.035, 1.235, .235], [.05, 1.195, .285], 'fold'], casual: [[.235, 1.03, .02], null, 'hip'], lean: [[.16, .60, .37], [-.16, .60, .37], 'knee']
+};
 export function posed(name) {
-  const o = T(); set(o, HEAD, -2); trunk(o, 3); legL(o, 3, 7, 5); legR(o, -4, 5, 7);
-  if (name === 'stand') { armL(o, 6, 9, 14, 18); armR(o, 2, 10, 14, 14); } else if (name === 'hips') { trunk(o, 1, 6); armL(o, -16, 40, 62, 84); armR(o, -16, 40, 62, 84); } else if (name === 'folded') { trunk(o, 0, -8); armL(o, 4, 10, 14, 22); armR(o, -16, 40, 62, 84); } // one hand on the hip
-  else if (name === 'lean') { trunk(o, 30); legL(o, 20, 34, 7); legR(o, 16, 32, 8); armL(o, 48, 9, 20, 24); armR(o, 48, 9, 20, 24); } else { trunk(o, -5); armL(o, 162, 18, 0, 22); armR(o, 156, 20, 0, 30); }
+  const o = T(); trunk(o, 3, 4, 2); set(o, HEAD, -2, 8, -1); legL(o, 2, 4, 5); legR(o, 12, 24, 11);
+  if (name === 'stand') { armL(o, 8, 9, 22, 26); armR(o, 2, 9, 20, 20); } else if (name === 'hips') { trunk(o, 1, -6, -2); set(o, HEAD, -3, -14, 1); legL(o, 12, 22, 12); legR(o, 2, 4, 6); } else if (name === 'folded') { trunk(o, -1, 3); set(o, HEAD, 3, -9); legL(o, 3, 6, 8); legR(o, 5, 10, 10); }
+  else if (name === 'casual') { armR(o, 4, 8, 22, 22); trunk(o, 0, -5, 1); set(o, HEAD, -4, 12); legL(o, 10, 20, 10); legR(o, 1, 3, 6); } else if (name === 'lean') { trunk(o, 34); set(o, PEL, 26, 0, 0); set(o, HEAD, -34); legL(o, 46, 42, 10); legR(o, 46, 42, 10); armL(o, 62, 6, 10, 8); armR(o, 62, 6, 10, 8); } else { trunk(o, -5); armL(o, 162, 18, 0, 22); armR(o, 156, 20, 0, 30); }
   return o;
 }

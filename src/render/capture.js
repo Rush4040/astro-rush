@@ -17,7 +17,7 @@ export class Capture {
       case A.DOWN: return m.supine ? ['fallB', 9, ALL] : ['dive', 9, ALL];
       case A.DIVE: return ['dive', .02 + t * 1.6, ALL];
       case A.GETUP: return ['upF', (UPFROM + (1 - UPFROM) * (m.supine ? clamp((t - .34) / (GETUP - .34), 0, 1) : clamp(t / GETUP, 0, 1))) * CLIPS.upF.n / 30, ALL];
-      case A.THROW: return ['throw', t < .2 ? lerp(.56, .83, clamp((t - .06) / .14, 0, 1)) : .83 + (t - .2) * 1.7, m.v > 2.5 ? UP : ALL];
+      case A.THROW: return ['throw', t < .2 ? lerp(.56, .83, clamp((t - .06) / .14, 0, 1)) : .83 + (t - .2) * 1.7, UP]; // arms and back from the recording; the step into it is posed in motion.js
       case A.SPIN: return ['spin', t * 1.45, ALL];
       case A.JUKE: return [p.ad > 0 ? 'jukeL' : 'jukeR', .05 + t * 1.7, ALL];
     }

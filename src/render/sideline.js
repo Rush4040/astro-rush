@@ -4,7 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mulberry } from '../sim/math.js';
 const box = (w, h, d, x, y, z, c, ry = 0) => { const g = new T.BoxGeometry(w, h, d); g.rotateY(ry); g.translate(x, y, z); const n = g.attributes.position.count, col = new T.Color(c), a = new Float32Array(n * 3); for (let i = 0; i < n; i++) a.set([col.r, col.g, col.b], i * 3); g.setAttribute('color', new T.BufferAttribute(a, 3)); return g; };
 const cyl = (r, h, x, y, z, c, rx = 0, rz = 0) => { const g = new T.CylinderGeometry(r, r, h, 12).toNonIndexed(); g.rotateX(rx); g.rotateZ(rz); g.translate(x, y, z); const n = g.attributes.position.count, col = new T.Color(c), a = new Float32Array(n * 3); for (let i = 0; i < n; i++) a.set([col.r, col.g, col.b], i * 3); g.setAttribute('color', new T.BufferAttribute(a, 3)); return g; };
-const POSES = ['stand', 'hips', 'folded', 'lean', 'cheer'], CHEER = 4;
+const POSES = ['stand', 'hips', 'folded', 'lean', 'casual', 'cheer'], CHEER = 5;
 export class Sideline {
   constructor(scene) { this.g = new T.Group(); scene.add(this.g); this.t = 0; this.m = []; this.props(); this.lift = [0, 0]; this.d = new T.Object3D(); }
   props() {
@@ -16,11 +16,11 @@ export class Sideline {
   }
   // Freeze a few poses of a real player into still copies that cost almost nothing to draw.
   cast(ath, make) {
-    this.poses = POSES.map(k => ath.frozen(k)); this.make = make; const r = mulberry(23); this.spots = [0, 1].map(t => { const s = t ? -1 : 1, S = []; let z = -13; for (let i = 0; i < 15; i++) { z += 1.35 + r() * .8; S.push({ x: s * (21.3 + r() * 1.15), z, a: (s > 0 ? -Math.PI / 2 : Math.PI / 2) + (r() - .5) * .9, p: [0, 2, 1, 0, 3, 2, 1, 0, 2, 3, 0, 1, 2, 0, 1][i], k: r(), h: .97 + r() * .07 }); } return S; });
+    this.poses = POSES.map(k => ath.frozen(k)); this.make = make; const r = mulberry(23); this.spots = [0, 1].map(t => { const s = t ? -1 : 1, S = []; let z = -13; for (let i = 0; i < 15; i++) { z += 1.35 + r() * .8; S.push({ x: s * (21.3 + r() * 1.15), z, a: (s > 0 ? -Math.PI / 2 : Math.PI / 2) + (r() - .5) * .9, p: [0, 2, 1, 4, 3, 2, 4, 0, 1, 3, 2, 4, 1, 0, 2][i], k: r(), h: .97 + r() * .07 }); } return S; });
   }
   dress(teams, rosters) {
     if (!this.poses) return; for (const m of this.m) { this.g.remove(m.mesh); m.mesh.dispose(); m.mesh.material.userData.off?.(); } this.m = [];
-    teams.forEach((t, k) => [0, 1, 2, 3, CHEER, CHEER, CHEER].forEach((p, n) => { const geo = this.poses[p], list = this.spots[k].filter((s, i) => p === CHEER ? i % 3 === n - CHEER : s.p === p); if (!list.length) return; const mesh = new T.InstancedMesh(geo, this.make(t, { num: [54, 27, 71, 8, 33, 46, 62][n] + k * 3, name: ['Hale', 'Ortiz', 'Boone', 'Quinn', 'Marsh', 'Pryor', 'Lund'][n] }), list.length); mesh.frustumCulled = false; mesh.castShadow = false; this.g.add(mesh); this.m.push({ mesh, list, team: k, cheer: p === CHEER }); }));
+    teams.forEach((t, k) => [0, 1, 2, 3, 4, CHEER, CHEER, CHEER].forEach((p, n) => { const geo = this.poses[p], list = this.spots[k].filter((s, i) => p === CHEER ? i % 3 === n - CHEER : s.p === p); if (!list.length) return; const mesh = new T.InstancedMesh(geo, this.make(t, { num: [54, 27, 71, 8, 92, 33, 46, 62][n] + k * 3, name: ['Hale', 'Ortiz', 'Boone', 'Quinn', 'Vance', 'Marsh', 'Pryor', 'Lund'][n] }), list.length); mesh.frustumCulled = false; mesh.castShadow = false; this.g.add(mesh); this.m.push({ mesh, list, team: k, cheer: p === CHEER }); }));
   }
   update(dt, hype, target) {
     this.t += dt; for (let k = 0; k < 2; k++) this.lift[k] += ((hype > .62 && (target === undefined || target === k) ? 1 : 0) - this.lift[k]) * (1 - Math.exp(-dt * 7)); const d = this.d;
