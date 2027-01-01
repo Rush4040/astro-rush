@@ -1,3 +1,4 @@
+import { CATCH_TICKS } from './slow.js';
 import { clamp, dist, gauss, hyp, lerp, rnd, turn, wrap } from './math.js';
 import { charge, quality, reachable, scatter, slingRange } from './qb.js';
 import { ACT, BACK, BTN, DT, DUR, GOAL, GRAV, HW, PASS, accelOf, dirOf, facing, flightTime, free, helped, isDown, kickBar, kickSwing, leadPoint, move, possTeam, seek, setAct, topSpeed } from './core.js';
@@ -437,6 +438,7 @@ export class Game {
     if (b.y <= .1) { this.emit('bounce', {}); return this.incomplete(b.away ? 'Thrown away' : 'Incomplete'); }
     if (Math.abs(b.x) > HW + 3 || Math.abs(b.z) > BACK + 3) return this.incomplete(b.away ? 'Thrown away' : 'Out of bounds');
     if (b.t < .1) return; const v = hyp(b.vx, b.vz);
+    if (this.slowed !== this.serial && !b.tip && !b.away && b.T - b.t < .19 && this.p.some(p => p.team === off && p.slot < 4 && p.id !== b.from && p.eng < 0 && !isDown(p) && hyp(p.x + p.vx * .1 - b.tx, p.z + p.vz * .1 - b.tz) < 1.3)) { this.slowed = this.serial; this.slo = -this.tick; } // the last moment before his hands, and the catch itself
     let hits = null; for (const p of this.p) {
       if (p.id === b.from && !b.tip || p.team === off && p.slot >= 4 || p.act === ACT.TACKLED || p.act === ACT.DOWN || p.act === ACT.GETUP || p.act === ACT.STUMBLE || p.tried) continue;
       const line = p.eng >= 0 || p.slot >= 4 && p.team !== off; const dive = p.act === ACT.DIVE, jump = p.act === ACT.JUMP, R = line ? .45 : dive ? 1.35 : jump ? 1.15 : p.team === off && this.isHuman(off) ? 1.2 : 1.05, top = (dive ? 1.4 : line ? 2.35 : 2.45) + p.y; const e = dist(p, b), was = p.pd ?? 99; p.pd = e;
@@ -467,8 +469,8 @@ export class Game {
     const b = this.ball, L = this.live, off = b.team, pick = p.team !== off; if (Math.abs(p.x) > HW - .05 || Math.abs(p.z) > BACK - .2) { this.say('OUT OF BOUNDS'); this.bat(p, 'OUT OF BOUNDS'); return true; }
     const dive = p.act === ACT.DIVE, high = b.y > 2.1; const ps = this.p[b.from]; this.zoneCheck(p); if (!pick) L.ezone = undefined; this.take(p); L.caught = true; L.catchZ = p.z; if (!dive) { if (p.act !== ACT.JUMP) setAct(p, ACT.CATCH, high ? 1 : 0); p.vx *= .9; p.vz *= .9; }
     L.grace = L.t + (pick ? .3 : .16);
-    if (pick) { L.turnover = true; this.slo = this.tick; this.stats[off].to++; p.s.int++; this.say('INTERCEPTED!'); this.emit('int', { pid: p.id, team: p.team }); if (this.conv) { this.endPlay('No good', {}); return true; } }
-    else { if (!this.conv) { this.stats[off].comp++; ps.s.comp++; p.s.rec++; } this.emit('catch', { pid: p.id, tight: this.nearFoe(p, 1.6) >= 0, deep: Math.abs(p.z - this.los) > 18 }); }
+    if (pick) { L.turnover = true; { const n = this.tick + this.slo; this.slo = this.slo < 0 && n <= 19 ? -this.slo : this.slo < 0 && n <= CATCH_TICKS ? this.slo : this.tick; } this.stats[off].to++; p.s.int++; this.say('INTERCEPTED!'); this.emit('int', { pid: p.id, team: p.team }); if (this.conv) { this.endPlay('No good', {}); return true; } }
+    else { if (this.tick + this.slo > CATCH_TICKS || this.slo >= 0) this.slo = -this.tick; if (!this.conv) { this.stats[off].comp++; ps.s.comp++; p.s.rec++; } this.emit('catch', { pid: p.id, tight: this.nearFoe(p, 1.6) >= 0, deep: Math.abs(p.z - this.los) > 18 }); }
     return true;
   }
   incomplete(why) { this.endPlay(why, { inc: 1 }); }

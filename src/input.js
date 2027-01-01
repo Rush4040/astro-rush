@@ -50,12 +50,14 @@ export class Input {
     else { const m = h.running() ? { 0: BTN.J, 1: BTN.B, 2: BTN.D, 3: BTN.A, 5: BTN.C, 4: BTN.Q } : h.offense() ? { 0: BTN.A, 1: BTN.B, 2: BTN.D, 3: BTN.H, 5: BTN.C, 4: BTN.Q } : { 0: BTN.A, 1: BTN.Q, 2: BTN.B, 3: BTN.A, 5: BTN.D, 4: BTN.Q }; for (const i in m) if (hit(+i)) this.press(m[i]); }
     const dead = (x, y) => { const n = Math.hypot(x, y); return n < .18 ? [0, 0] : [x * Math.min(1, (n - .18) / .7) / n, y * Math.min(1, (n - .18) / .7) / n]; }, [x, y] = dead(g.axes[0], g.axes[1]), [rx, ry] = dead(g.axes[2] || 0, g.axes[3] || 0); return { x, y, rx, ry, sp: B[7] || B[6] };
   }
+  // The camera has just come round behind the player. Whatever he is holding keeps sending him the same way until he lets go or changes direction.
+  turned(was) { const k = this.keep ||= [null, null]; for (let i = 0; i < 2; i++) { const s = this.sg?.[i] || 0; k[i] = s ? { s, d: k[i] && k[i].s === s ? k[i].d : was } : null; } }
   // heading: +1/-1, the way "up" points on the field; yaw: how far the player has turned the camera
   read(dt, d, side, yaw = 0) {
     const p = this.padButtons(), k = this.k; let x = (k.right ? 1 : 0) - (k.left ? 1 : 0) + this.stick.x, y = (k.down ? 1 : 0) - (k.up ? 1 : 0) + this.stick.y, sp = !!k.sprint || this.tSprint;
     if (p) { x += p.x; y += p.y; sp ||= !!p.sp; if (p.rx || p.ry) { const s = this.sens.pad; if (this.h.aiming()) this.slide(p.rx * 880 * s * dt, p.ry * 700 * s * dt); else this.h.look(p.rx * 2.1 * s * dt); } }
     const n = Math.hypot(x, y); if (n > 1) { x /= n; y /= n; }
     if (this.chg) { if (!this.h.canThrow()) this.cancel(); else { this.chg.t += dt; if (this.chg.num && this.chg.t > .5) this.end(); } }
-    const a = this.mask; this.mask = 0; if (side) return { mx: -y, mz: x, sp, a }; const mx = -x * d, mz = -y * d, c = Math.cos(yaw), s = Math.sin(yaw); return { mx: mx * c + mz * s, mz: mz * c - mx * s, sp, a };
+    const a = this.mask; this.mask = 0; if (side) return { mx: -y, mz: x, sp, a }; const sg = (this.sg ||= [0, 0]), K = this.keep ||= [null, null]; sg[0] = Math.abs(x) > .25 ? Math.sign(x) : 0; sg[1] = Math.abs(y) > .25 ? Math.sign(y) : 0; for (let i = 0; i < 2; i++) if (K[i] && K[i].s !== sg[i]) K[i] = null; const mx = -x * (K[0] ? K[0].d : d), mz = -y * (K[1] ? K[1].d : d), c = Math.cos(yaw), s = Math.sin(yaw); return { mx: mx * c + mz * s, mz: mz * c - mx * s, sp, a };
   }
 }

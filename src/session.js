@@ -64,7 +64,7 @@ export class LocalMatch extends Match {
     const g = this.g, was = g.phase; if (this.due && g.tick >= this.due) { const h = this.hot; this.due = 0; if (h && g.phase === 'dead') { const c = { from: Math.max(this.snapT || 0, h.mark - 130), to: Math.min(g.tick, h.mark + 60), mark: h.mark - 14, team: h.team, side: g.ball.x > 0 ? -1 : 1 }; if (this.rec.start(c)) { this.net?.send({ k: 'replay', c }); return; } } }
     const inp = []; inp[this.me] = input; this.remote.forEach((r, i) => { inp[i] = { mx: r.mx, mz: r.mz, sp: r.sp, a: r.q.shift() || 0, late: r.late || 0 }; }); g.step(inp);
     const t = this.a; this.a = this.b; this.b = pack(g, t);
-    const evs = g.evId !== this.seen, ph = g.phase !== was; if (evs || ph || g.tick % 6 === 0 || g.phase === 'kickset') this.publish(ph);
+    const evs = g.evId !== this.seen, ph = g.phase !== was; if (evs || ph || g.slo !== this.sloSeen || g.tick % 6 === 0 || g.phase === 'kickset') this.publish(ph); this.sloSeen = g.slo;
     if (g.tick % 2 === 0) { if (g.phase !== 'call') this.rec.frame(g.tick, Float32Array.from(this.b)); if (this.net) { const acks = g.ctl.map((_, i) => this.remote[i]?.seq || 0); this.net.sendFast(encode(this.b, g.tick, acks)); } }
   }
   // Returns the time scale the visuals should run at.

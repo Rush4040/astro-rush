@@ -134,7 +134,9 @@ export class Athlete {
   // Where the body is drawn. Turns start and stop with a little weight, and small corrections from the rules (squaring up for a block, being bumped) are eased in.
   ground(p, sp, dt) {
     const g = this.group, P = this.gp ||= { x: p.x, z: p.z, yaw: p.face, v: 0 }, far = Math.hypot(p.x - P.x, p.z - P.z); this.jump = far > 1.3; if (this.jump) { P.yaw = p.face; P.v = 0; }
-    P.x = p.x; P.z = p.z; const at = this.slide.run(this.ev.set(p.x, 0, p.z), dt, this.jump);
+    { // two men locking up are pulled together within a blink by the rules; drawn, they step into it
+      const S = this.soft ||= [0, 0], k = Math.exp(-dt * 8); if (this.jump) S[0] = S[1] = 0; else { S[0] *= k; S[1] *= k; if (p.eng >= 0 || this.wasEng) { const most = Math.min(.09, (Math.hypot(p.vx, p.vz) * 1.2 + 1) * dt), dx = P.x - p.x, dz = P.z - p.z, d = Math.hypot(dx, dz); if (d > most) { const u = (d - most) / d; S[0] += dx * u; S[1] += dz * u; const n = Math.hypot(S[0], S[1]); if (n > .6) { S[0] *= .6 / n; S[1] *= .6 / n; } } } } this.wasEng = p.eng >= 0; }
+    P.x = p.x; P.z = p.z; const at = this.slide.run(this.ev.set(p.x + this.soft[0], 0, p.z + this.soft[1]), dt, this.jump);
     let e = (p.face - P.yaw) % (Math.PI * 2); if (e > Math.PI) e -= Math.PI * 2; if (e < -Math.PI) e += Math.PI * 2; const w = 27, n = Math.max(1, Math.ceil(dt / .009)), s = dt / n; for (let i = 0; i < n; i++) { P.v += (w * w * e - 2 * w * P.v) * s; const d = P.v * s; P.yaw += d; e -= d; }
     g.position.copy(at); this.face = P.yaw; g.rotation.y = P.yaw + sp;
   }
