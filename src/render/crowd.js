@@ -1,6 +1,7 @@
 // The crowd: real 3D people in the seats you can see up close, and pictures rendered from the same people further up.
 import * as T from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { thin } from './thin.js';
 import { mulberry } from '../sim/math.js';
 const SKIN = ['#e8b892', '#a96f48', '#70452b', '#f0c9a6', '#8d5a3a', '#d49a70', '#5a3522', '#c58a62'], HAIR = ['#2a1c14', '#141010', '#1b120d', '#6b4522', '#1a1210', '#4a2e1a', '#8d8780', '#a8803f'];
 // parts: 0 shirt, 1 skin, 2 hair or cap, 2.2 cap brim, 3 hips, 3.1 thigh, 3.2 shin, 3.3 shoe, 4 towel, 5 seat, 5.1 the part of the seat that folds up. arm: which shoulder a point swings from.
@@ -32,11 +33,13 @@ export class Crowd {
     for (const L of [near, far]) for (let i = L.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [L[i], L[j]] = [L[j], L[i]]; }
     const pics = this.flat(renderer, small); this.near3 = new T.Group(); group.add(this.near3);
     // One mesh per block of seats, so the blocks behind the camera cost nothing.
-    const real = this.solid(), blocks = new Map(); for (const q of near) { const k = Math.floor((q[0] + 200) / 18) * 1000 + Math.floor((q[2] + 200) / 18); blocks.has(k) ? blocks.get(k).push(q) : blocks.set(k, [q]); }
-    for (const B of blocks.values()) { const { m, g } = this.build(this.near3, B, real), box = new T.Box3().setFromPoints(B.map(q => new T.Vector3(q[0], q[1] + .9, q[2]))); g.boundingSphere = box.getBoundingSphere(new T.Sphere()); g.boundingSphere.radius += 1.8; m.frustumCulled = true; }
+    const real = this.solid(), lite = thin(real.geo, .08, ['part', 'arm']), blocks = new Map(); for (const q of near) { const k = Math.floor((q[0] + 200) / 18) * 1000 + Math.floor((q[2] + 200) / 18); blocks.has(k) ? blocks.get(k).push(q) : blocks.set(k, [q]); }
+    for (const B of blocks.values()) { const { m, g } = this.build(this.near3, B, real), box = new T.Box3().setFromPoints(B.map(q => new T.Vector3(q[0], q[1] + .9, q[2]))); g.boundingSphere = box.getBoundingSphere(new T.Sphere()); g.boundingSphere.radius += 1.8; m.frustumCulled = true; const fg = new T.InstancedBufferGeometry().copy(g); fg.index = lite.index; fg.boundingSphere = g.boundingSphere; (this.blocks ||= []).push({ m, near: g, far: fg, at: box.getCenter(new T.Vector3()) }); }
      this.near2 = this.build(group, near, pics); this.far = this.build(group, far, pics); this.density(1);
   }
   build(group, L, { geo, mat }) { const g = new T.InstancedBufferGeometry(); g.index = geo.index; for (const k in geo.attributes) g.setAttribute(k, geo.attributes[k]); g.setAttribute('seat', new T.InstancedBufferAttribute(new Float32Array(L.flatMap(s => s.slice(0, 4))), 4)); g.setAttribute('kind', new T.InstancedBufferAttribute(new Float32Array(L.flatMap(s => s.slice(4))), 4)); g.instanceCount = L.length; const m = new T.Mesh(g, mat); m.frustumCulled = false; group.add(m); return { m, g, n: L.length }; }
+  // Blocks across the field use people with fewer triangles.
+  look(cam) { for (const b of this.blocks) { const d = b.at.distanceTo(cam.position), far = b.m.geometry === b.far; if (far ? d < 42 : d > 45) b.m.geometry = far ? b.near : b.far; } }
   // Shared by both: who is on their feet, and how much light reaches the seat.
   common() { return `attribute vec4 seat, kind; uniform float time, hype; uniform vec2 side; uniform vec3 c0,c1,a0,a1; varying float vL; ${PICK}
     float stand(){ float h = mix(side.x, side.y, kind.w) * hype; return smoothstep(1. - h * .98, 1.08 - h * .98, kind.y); }
@@ -51,7 +54,7 @@ export class Crowd {
         float body = step(part, 4.5), lean = body * sin(idle) * .03 + body * up * .06 * sin(t * .5); p.x += max(p.y - .9, 0.) * lean; p.y += body * (lift + up * .1 * abs(sin(t))) - .5; p.z -= .12;
         p.xz *= mix(1., .96 + .16 * kind.x, body); vec3 w = place(p) + seat.xyz; vN = place(n); vC = part < .5 ? shirt() : part < 1.5 ? pickS(kind.z) : part < 2.5 ? (fract(kind.x * 9.7) < .3 ? shirt() * .8 : pickH(fract(kind.x * 5.3))) : part < 3.25 ? mix(vec3(.03,.045,.07), fract(kind.y * 5.9) < .5 ? vec3(.055,.085,.16) : vec3(.10,.085,.065), step(.35, fract(kind.x * 6.1))) : part < 3.5 ? (fract(kind.z * 7.7) < .55 ? vec3(.42,.41,.38) : vec3(.035,.032,.03)) : part < 4.5 ? shirt() * 1.3 : vec3(.045,.10,.13); vF = vec4(position, part); vG = vec2(up * step(.25, fract(kind.y * 13.7)), step(.78, fract(kind.x * 17.3))); light(); gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.); }`,
       fragmentShader: `varying vec3 vC, vN; varying float vL; varying vec4 vF; varying vec2 vG; ${FACE} void main(){ vec3 n = normalize(vN); if (!gl_FrontFacing) n = -n; vec3 V = vec3(0.); float k = .42 + .5 * max(0., n.y * .75 + .25) + .42 * max(0., dot(n, normalize(vec3(.35,.55,.42)))); gl_FragColor = vec4(face(vC, vF.xyz, vF.w, vG.x, vG.y) * vL * k, 1.);\n#include <colorspace_fragment>\n }` });
-    return { geo: person(0), mat };
+    return { geo: mergeVertices(person(0)), mat };
   }
   // Photographs of eight of those people, sitting and cheering, taken once at start-up.
   flat(R, small) {

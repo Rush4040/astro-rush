@@ -2,6 +2,7 @@ import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneRig } from 'three/addons/utils/SkeletonUtils.js';
 import { lighten } from './lighten.js';
+import { lens, thin } from './thin.js';
 import { logo } from './logos.js';
 import { build } from './body.js';
 import { helmet, attach, collar, straps, lining } from './helmet.js';
@@ -18,7 +19,7 @@ export async function loadAthlete(url, light) {
   const gltf = await new GLTFLoader().loadAsync(url), src = gltf.scene, meshes = []; src.updateMatrixWorld(true); src.traverse(o => o.isSkinnedMesh && meshes.push(o));
   const rest = {}; src.traverse(o => { if (o.isBone || JOINTS.includes(o.name)) { rest[o.name] = { w: o.getWorldQuaternion(new T.Quaternion()), pw: o.parent.getWorldQuaternion(new T.Quaternion()), p: o.position.clone(), bp: o.getWorldPosition(new T.Vector3()) }; } });
   build(meshes, rest); if (light) for (const m of meshes) lighten(m.geometry, m.material.name === 'Main' ? 1500 : 4700);
-  for (const m of meshes) if (m.material.name === 'Main') { collar(m.geometry); lining(m.geometry); } else { const h = m.skeleton.bones.findIndex(b => b.name === 'head'); attach(m.geometry, helmet(light ? .5 : 1), (i, name, c) => name === 'skinIndex' ? (c ? 0 : h) : name === 'skinWeight' ? (c ? 0 : 1) : 0); const w = straps(light ? .5 : 1), bi = n => m.skeleton.bones.findIndex(b => b.name.replace('.', '') === n), B = [[bi('handL'), bi('forearmL')], [bi('handR'), bi('forearmR')]]; attach(m.geometry, w, (i, name, c) => name === 'skinIndex' ? (B[w.pos[i * 3] > 0 ? 0 : 1][c] || 0) : name === 'skinWeight' ? (c < 2 ? .5 : 0) : 0); } return { src, rest };
+  for (const m of meshes) if (m.material.name === 'Main') { collar(m.geometry); lining(m.geometry); } else { const h = m.skeleton.bones.findIndex(b => b.name === 'head'); attach(m.geometry, helmet(light ? .5 : 1), (i, name, c) => name === 'skinIndex' ? (c ? 0 : h) : name === 'skinWeight' ? (c ? 0 : 1) : 0); const w = straps(light ? .5 : 1), bi = n => m.skeleton.bones.findIndex(b => b.name.replace('.', '') === n), B = [[bi('handL'), bi('forearmL')], [bi('handR'), bi('forearmR')]]; attach(m.geometry, w, (i, name, c) => name === 'skinIndex' ? (B[w.pos[i * 3] > 0 ? 0 : 1][c] || 0) : name === 'skinWeight' ? (c < 2 ? .5 : 0) : 0); } for (const m of meshes) { const g = m.geometry; g.userData.far = [g, thin(g, .009), thin(g, .018, ['kit'], 15), thin(g, .03, ['kit'], 15)]; /* 15 is the inside of the shirt */ g.userData.cast = thin(g, .02); } /* the last one casts the shadow: its edge is softer than two centimetres anyway */ return { src, rest };
 }
 
 function numberTexture(num, name, fg, edge, team, hl, he) { // left half: number and name, right half: the helmet mark
@@ -97,7 +98,7 @@ export class Athlete {
   constructor(lib, id) {
     this.id = id; this.lib = lib; this.group = new T.Group(); this.rig = cloneRig(lib.src); this.group.add(this.rig); this.motion = new Motion(id); this.cap = new Capture(); this.body = Array.from({ length: 22 }, () => new T.Quaternion()); this.bones = []; this.b = {};
     this.u = { cMain: { value: new T.Color() }, cAlt: { value: new T.Color() }, cTrim: { value: new T.Color() }, cSkin: { value: new T.Color() }, cHelm: { value: new T.Color() }, tNum: { value: null }, uDim: { value: 1 }, uShape: { value: new T.Vector3() }, uFold: { value: new T.Vector2() }, uFace: { value: new T.Vector3() }, uLook: { value: new T.Vector4(0, 0, 1, 0) }, uGear: { value: new T.Vector4() }, uGrip: { value: new T.Vector2(.5, .5) } };
-    this.rig.traverse(o => { if (o.isSkinnedMesh) { o.material = kitMaterial(o.material, this.u); o.castShadow = true; o.receiveShadow = false; o.frustumCulled = false; } });
+    this.rig.traverse(o => { if (o.isSkinnedMesh) { o.material = kitMaterial(o.material, this.u); o.castShadow = true; o.receiveShadow = false; o.frustumCulled = false; o.renderOrder = -3; /* in front of nearly everything, so drawn first */ (this.skins ||= []).push([o, o.geometry.userData.far, o.geometry.userData.cast]); } });
     for (const n of JOINTS) { const key = Object.keys(lib.rest).find(k => k === n || k === n.replace('.', '')); let bone; this.rig.traverse(o => { if (o.name === key) bone = o; }); const r = lib.rest[key]; this.bones.push(bone); this.b[n] = bone; bone.userData = { iw: r.pw.clone().invert(), w: r.w, p: r.p, bp: r.bp }; }
     this.L = new Arm(this, 1); this.R = new Arm(this, -1); this.feet = new Feet(lib.rest); this.ease = new Ease(22, 11); this.easeA = new Ease(6, 11, 19); this.pad = new T.Vector3(); this.slide = new Glide(.012, 13); this.ev = new T.Vector3(); this.chest = this.b.spine3; this.chestInv = new T.Matrix4().compose(lib.rest.spine3.bp, lib.rest.spine3.w, new T.Vector3(1, 1, 1)).invert(); this.cm = new T.Matrix4(); this.t1 = new T.Vector3(); this.t2 = new T.Vector3(); this.t3 = new T.Vector3(); this.t4 = new T.Vector3(); this.t5 = new T.Vector3(); this.axis = new T.Vector3(0, 0, 1);
     this.q = new T.Quaternion(); this.e = new T.Euler(); this.pel = this.bones[0];
@@ -152,6 +153,9 @@ export class Athlete {
     // joint, forward/back share, sideways share, smallest bend allowed
     [[5, .45, .4], [3, .22, .2], [7, 1, 1], [11, 1, 1], [8, -.8, 0], [12, -.8, 0], [14, .7, .4 - .3 * Math.min(1, Math.abs(this.roll) / 50)], [18, .7, .4 - .3 * Math.min(1, Math.abs(this.roll) / 50)], [15, .9, 0]].forEach(([j, a, b], i) => { const s = S[i], x = i === 4 || i === 5 ? -Math.abs(s[0] * a) : i === 8 ? Math.abs(s[0] * a) : s[0] * a; this.body[j].multiply(q.setFromEuler(this.e.set(x * D, 0, s[2] * b * D, 'XYZ'))); if (i === 8) this.body[19].multiply(q.setFromEuler(this.e.set(Math.abs(s[2] * a) * D, 0, 0, 'XYZ'))); });
   }
+  thin(on) { for (const s of this.skins) s[0].geometry = on ? s[2] : s[1][this.lod || 0]; }
+  // Lighter copies only where what they leave out is smaller than a pixel.
+  far(cam) { const p = this.group.position, k = lens.px / Math.max(.5, Math.hypot(p.x - cam.x, p.y + 1 - cam.y, p.z - cam.z)), was = this.lod || 0, f = i => i <= was ? 1.1 : 1; this.lod = k * .03 < f(3) ? 3 : k * .018 < f(2) ? 2 : k * .009 < f(1) ? 1 : 0; if (this.lod !== was) this.thin(false); }
   // A still copy of this player in one standing pose, thinned out for use in the background.
   frozen(clip) {
     const B = this.body, keep = [this.group.position.clone(), this.group.rotation.y, this.group.scale.clone()]; let y; this.group.position.set(0, 0, 0); this.group.rotation.y = 0; this.group.scale.set(1, 1, 1); this.sy = undefined;
