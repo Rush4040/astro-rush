@@ -43,8 +43,8 @@ export class Crowd {
   // Shared by both: who is on their feet, and how much light reaches the seat.
   common() { return `attribute vec4 seat, kind; uniform float time, hype; uniform vec2 side; uniform vec3 c0,c1,a0,a1; varying float vL; ${PICK}
     float stand(){ float h = mix(side.x, side.y, kind.w) * hype; return smoothstep(1. - h * .98, 1.08 - h * .98, kind.y); }
-    vec3 shirt(){ vec3 m = kind.w < .5 ? c0 : c1, a = kind.w < .5 ? a0 : a1; float k = fract(kind.y * 7.31), far = smoothstep(9., 20., seat.y); vec3 c = k < .50 ? m : k < .60 ? a * .7 : k < .80 ? vec3(.07,.09,.13) : k < .92 ? vec3(.20,.21,.23) : vec3(.42,.43,.45); c = mix(vec3(dot(c, vec3(.33))), c, .7) * (.55 + .4 * kind.z); return mix(c, m * .30 + vec3(.05), far * .55); }
-    void light(){ vL = (.34 + .50 * smoothstep(17., 1., seat.y)) * (.88 + .24 * kind.z); }
+    vec3 shirt(){ vec3 m = kind.w < .5 ? c0 : c1, a = kind.w < .5 ? a0 : a1; float k = fract(kind.y * 7.31), far = smoothstep(9., 20., seat.y); vec3 c = k < .60 ? m : k < .72 ? a * .7 : k < .84 ? vec3(.10,.13,.19) : k < .92 ? vec3(.20,.21,.23) : vec3(.42,.43,.45); c = mix(vec3(dot(c, vec3(.33))), c, .88) * (.66 + .4 * kind.z); return mix(c, m * .52 + vec3(.06), far * .45); }
+    void light(){ vL = (.66 + .40 * smoothstep(20., 1., seat.y)) * (.88 + .24 * kind.z); }
     vec3 place(vec3 p){ float c = cos(seat.w), s = sin(seat.w); return vec3(p.x * c + p.z * s, p.y, -p.x * s + p.z * c); }`; }
   solid() {
     const mat = new T.ShaderMaterial({ uniforms: this.u, side: T.DoubleSide, vertexShader: `attribute float part, arm; varying vec3 vC, vN; varying vec4 vF; varying vec2 vG; ${this.common()} ${SWING}

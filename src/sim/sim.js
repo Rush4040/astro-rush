@@ -551,4 +551,4 @@ export class Game {
 }
 const clampSpot = (z, team) => clamp(z, dirOf(team) > 0 ? -48 : -49.5, dirOf(team) > 0 ? 49.5 : 48);
 const setTimeoutDown = p => { p.at = 0; p.fallen = true; };
-const L_fum = (g, c, hard, dive) => { const L = g.live; if (g.conv || L.fumbled) return 0; let k = .009 + (hard ? .022 : 0) + (dive ? .006 : 0); if (c.act === ACT.THROW) k += .06; else if (c.act === ACT.TRUCK || c.act === ACT.SPIN) k += .012; if (L.caught && L.t - (L.air || 0) < .5) k *= .3; return k; };
+const L_fum = (g, c, hard, dive) => { const L = g.live; if (g.conv || L.fumbled) return 0; let k = .005 + (hard ? .013 : 0) + (dive ? .004 : 0); if (c.act === ACT.THROW) k += .06; else if (c.act === ACT.TRUCK || c.act === ACT.SPIN) k += .012; if (L.caught && L.t - (L.air || 0) < .5) k *= .3; return k; };
