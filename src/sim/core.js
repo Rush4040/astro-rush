@@ -44,9 +44,10 @@ export function seek(p, x, z, sp = true, arrive = 1.4) {
   const s = arrive ? Math.min(1, d / arrive) : 1;
   return { mx: dx / d * s, mz: dz / d * s, sp: sp && d > 2 };
 }
+// Ticks off the corners of a route as he reaches them.
+export function along(p) { const r = p.rt; while (r.i < r.p.length && hyp(r.p[r.i][0] - p.x, r.p[r.i][1] - p.z) < (r.end === 'sit' && r.i === r.p.length - 1 ? .5 : 1.1)) r.i++; }
 export function routeMove(p) {
-  const r = p.rt; if (!r) return { mx: 0, mz: 0, sp: false };
-  while (r.i < r.p.length && hyp(r.p[r.i][0] - p.x, r.p[r.i][1] - p.z) < (r.end === 'sit' && r.i === r.p.length - 1 ? .5 : 1.1)) r.i++;
+  const r = p.rt; if (!r) return { mx: 0, mz: 0, sp: false }; along(p);
   if (r.i < r.p.length) { const [x, z] = r.p[r.i]; return seek(p, x, z, true, r.end === 'sit' && r.i === r.p.length - 1 ? 1.2 : 0); }
   if (r.end === 'sit') return { mx: 0, mz: 0, sp: false, sit: true };
   const m = r.p.length, a = m > 1 ? r.p[m - 2] : r.s, b = r.p[m - 1]; let dx = b[0] - a[0], dz = b[1] - a[1]; const n = hyp(dx, dz) || 1; dx /= n; dz /= n;
@@ -58,7 +59,7 @@ export function routeMove(p) {
 // Runs a receiver's own route forward, so throws lead the break instead of the current heading.
 const ghost = { r: null, rt: null };
 export function predict(p, T) {
-  const s = ghost; s.r = p.r; s.x = p.x; s.z = p.z; s.vx = p.vx; s.vz = p.vz; s.face = p.face; s.st = p.st; s.act = 0; s.slow = p.slow; s.boost = p.boost;
+  const s = ghost; s.r = p.r; s.x = p.x; s.z = p.z; s.vx = p.vx; s.vz = p.vz; s.face = p.face; s.st = p.st; s.act = 0; s.slow = p.slow || 0; s.boost = p.boost ?? 1;
   s.rt = p.rt ? { ...p.rt } : null; const h = 1 / 20;
   for (let t = 0; t < T; t += h) { if (s.rt) { const m = routeMove(s); move(s, m.mx, m.mz, m.sp, Math.min(h, T - t)); } else { s.x += s.vx * h; s.z += s.vz * h; } }
   return { x: clamp(s.x, -17.3, 17.3), z: clamp(s.z, -59, 59) };

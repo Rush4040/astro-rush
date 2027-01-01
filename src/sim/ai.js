@@ -105,11 +105,17 @@ function best(g, p, play, hot = 0) {
 /* ---------- blocking ---------- */
 // The lead blocker has one job until it is done: the linebacker.
 export const leadOn = g => { const q = g.p[(1 - g.off) * 7 + 1], b = g.p[g.off * 7 + g.lead]; return g.lead >= 0 && g.live.kind === 'scrim' && !g.live.turnover && !isDown(q) && !isDown(b) && (q.eng < 0 || q.eng === b.id) && (g.car < 0 || (q.z - g.p[g.car].z) * dirOf(g.off) > -1); };
+// A person on defense who runs straight at the passer. Without this nobody had him, and it was a sack every single time.
+export function rusher(g) {
+  const L = g.live, q = g.p[g.off * 7], d = dirOf(g.off); if (L.kind !== 'scrim' || L.thrown || L.ran || L.caught || L.turnover || g.car !== q.id || L.t > 3.2) return null;
+  for (const c of g.ctl) { const p = g.p[c.pid]; if (c.gone || c.idle > .5 || p.team === g.off || p.slot >= 4 || isDown(p) || (p.z - g.los) * d > 9) continue; const e = dist(p, q) || 1; if ((p.vx * (q.x - p.x) + p.vz * (q.z - p.z)) / e > 3) return p; }
+  return null;
+}
 function blockMove(g, p, aim) {
   // Stand between the assigned man and whoever has the ball.
   const c = g.car >= 0 ? g.p[g.car] : null, d = dirOf(p.team); let t = p.bt >= 0 ? g.p[p.bt] : null;
   const mine = q => q.slot === 1 && g.lead >= 0 && leadOn(g), taken = q => p.slot !== g.lead && mine(q) || g.p.some(m => m.team === p.team && m !== p && m.bt === q.id);
-  if (t && (isDown(t) || t.eng >= 0 && t.eng !== p.id || dist(p, t) > 9)) t = null; if (p.slot === g.lead && leadOn(g)) { t = g.p[(1 - g.off) * 7 + 1]; p.bt = t.id; } else if (t && t.slot === 1 && p.slot !== g.lead && t.eng !== p.id && leadOn(g)) t = null;
+  if (t && (isDown(t) || t.eng >= 0 && t.eng !== p.id || dist(p, t) > (p.pick ? 15 : 9))) t = null; if (p.slot === g.lead && leadOn(g)) { t = g.p[(1 - g.off) * 7 + 1]; p.bt = t.id; } else if (t && t.slot === 1 && p.slot !== g.lead && t.eng !== p.id && leadOn(g)) t = null;
   if (!t) {
     let m = 1e9; p.bt = -1;
     for (const q of g.p) {
@@ -228,6 +234,7 @@ export function think(g, p, human) {
       if (p.slot < 4 && L.t < .5 && !handed && !(p.slot === 2 && pl.form === 'iform')) return routeMove({ ...p, rt: { p: [[p.hx, g.los + 5 * d]], i: 0, end:'go', s:[p.x, p.z], d } });
       return blockMove(g, p, 'run');
     }
+    if (p.slot === 1 && p.rt && !pl.screen && (p.pick || L.t < 1.3 && (p.z - g.los) * d < -1)) { const r = rusher(g); p.pick = !!r && dist(p, r) < 14; if (p.pick) { p.bt = r.id; return blockMove(g, p, 'pass'); } } // the back leaves his route to pick him up
     if (p.slot >= 4 || !p.rt) { if (leadsScreen(g, p) && L.t > SCREEN.go) return screenMove(g, p); return blockMove(g, p, c && (c.z - g.los) * d > .5 ? 'run' : 'pass'); }
     if (c && c.slot === 0 && (c.z - g.los) * d > 0) return blockMove(g, p, 'run');
     if (c && c.scram && p.rt.i >= p.rt.p.length) return seek(p, clamp(p.x + (c.x - p.x) * .3, -15, 15), g.los + d * (6 + p.slot * 3), true);

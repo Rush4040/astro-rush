@@ -34,7 +34,7 @@ const input = new Input($('#view'), {
   // Hold: wherever the circle is. Slingshot: opposite the pull. Buttons: to that receiver, led by the stick.
   throw(c) {
     if (c.num) { const s = keymap[c.n]; if (s) match.command({ t: 'throw', to: V().off * 7 + s, type: lobNext ? 'lob' : c.t >= .2 ? 'bullet' : 'touch', lx: stickNow.mx, lz: stickNow.mz }); lobNext = false; return; }
-    const a = aimAt(c); if (!a) return; if (c.sling) { match.command({ t: 'throw', sling: 1, ax: a.ax, az: a.az, pow: a.pow, type: lobNext ? 'lob' : 'bullet' }); lobNext = false; } else { if (V().live.t < .4 && c.t < .15) return; /* the second half of a double click on the snap */ match.command({ t: 'throw', x: a.x, z: a.z, hold: Math.min(FULL, c.t), type: lobNext ? 'lob' : undefined }); lobNext = false; }
+    const a = aimAt(c); if (!a) return; if (c.sling) { match.command({ t: 'throw', sling: 1, ax: a.ax, az: a.az, pow: a.pow, type: lobNext ? 'lob' : 'bullet' }); lobNext = false; } else { if (V().live.t < .4 && c.t < .15) return; /* the second half of a double click on the snap */ /* the spot is sent as "this far from that man", so it still means him when it reaches the host a moment later */ const q = a.to >= 0 ? V().p[a.to] : null; match.command({ t: 'throw', x: a.raw.x, z: a.raw.z, near: q ? q.id : -1, dx: q ? a.raw.x - q.x : 0, dz: q ? a.raw.z - q.z : 0, hold: Math.min(FULL, c.t), type: lobNext ? 'lob' : undefined }); lobNext = false; }
   },
   near(x, y) { const v = V(), o = {}; let m = 1e9; if (me) for (const s of [1, 2, 3]) { const p = v.p[me.team * 7 + s]; world.project(p.x, .9, p.z, o); if (o.on) m = Math.min(m, hyp(o.x - x, o.y - y)); } return m; },
   lob() { lobNext = !lobNext; }, charging(on) { if (match && role !== 'gone') match.command({ t: 'charge', on }); },
@@ -55,15 +55,15 @@ const input = new Input($('#view'), {
   },
 });
 let back = null; const applyInput = () => { if (S.bv !== 2) { S.binds = null; S.bv = 2; } input.bind(S.binds || {}); input.style = S.pass; input.sens = { aim: S.aimSens, look: S.lookSens, pad: S.padSens }; input.capture = S.lock; }; applyInput();
-const routed = (v, team, s) => { const q = v.p[team * 7 + s]; return { ...q, r: match.rosters[team][s].o, rt: match.g?.p[team * 7 + s].rt || q.rt }; };
+const routed = (v, team, s) => { const q = v.p[team * 7 + s]; return { ...q, r: match.rosters[team][s].o, rt: match.g ? match.g.p[team * 7 + s].rt : q.rt, slow: match.g?.p[team * 7 + s].slow || 0, boost: match.g?.p[team * 7 + s].boost ?? 1 }; };
 // Where a throw in progress would come down, and how big its landing circle is.
 function aimAt(c) {
-  const v = V(), p = { ...me, r: match.rosters[me.team][me.slot].o }; let t, type, power, ax, az, pow;
+  const v = V(), p = { ...me, r: match.rosters[me.team][me.slot].o }; let t, type, power, ax, az, pow, raw;
   if (c?.sling) {
     const P = world.project(p.x, 0, p.z, sc), len = Math.hypot(c.dx, c.dy); if (len < 10) return null; const px = P.x, py = P.y, k = Math.min(10, py - 4) / len, A = world.ground(px, py), B = world.ground(px - c.dx * k, py - c.dy * k); if (!A || !B) return null;
     const w = pull(B.x - A.x, B.z - A.z, len, clamp(innerHeight * .28, 80, SLING)); if (!w) return null; ({ ax, az, pow } = w); const R = slingRange(pow); t = reachable(p, p.x + ax * R, p.z + az * R); type = lobNext ? 'lob' : 'bullet'; power = Math.min(1, pow);
-  } else { const g = world.ground(input.mouse.x, input.mouse.y) || { x: p.x + (.5 - input.mouse.x / innerWidth) * 50 * (world.dir.d || 1), z: p.z + 60 * (world.dir.d || 1) }; t = reachable(p, g.x, g.z); const h = charge(c ? c.t : 0); type = lobNext ? 'lob' : h.type; power = c ? h.power : 0; if (c && !c.sling) t = helped(p, [1, 2, 3].map(s => routed(v, p.team, s)).filter(q => !isDown(q)), t.x, t.z, type); }
-  const q = quality(v.p, p, t, c?.t || 0); return { ...t, ...q, type, power, ax, az, pow, live: !!c };
+  } else { const g = world.ground(input.mouse.x, input.mouse.y) || { x: p.x + (.5 - input.mouse.x / innerWidth) * 50 * (world.dir.d || 1), z: p.z + 60 * (world.dir.d || 1) }; t = reachable(p, g.x, g.z); const h = charge(c ? c.t : 0); type = lobNext ? 'lob' : h.type; power = c ? h.power : 0; raw = t; if (c && !c.sling) t = helped(p, [1, 2, 3].map(s => routed(v, p.team, s)).filter(q => !isDown(q)), t.x, t.z, type); }
+  const q = quality(v.p, p, t, c?.t || 0); return { ...t, ...q, type, power, ax, az, pow, raw, live: !!c };
 }
 // Arrow keys and D-pad move the focus to the nearest control in that direction.
 function nav(code) {
